@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useMutation } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { siteSettings } from "../setting/siteSetting";
 import { supabase } from "../setting/supabase";
@@ -10,8 +11,6 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [isRecovery, setIsRecovery] = useState(false);
-  const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState(
     location.state?.message || "",
@@ -19,58 +18,57 @@ export default function LoginPage() {
 
   const returnTo = location.state?.from || "/";
 
-  useEffect(() => {
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "PASSWORD_RECOVERY") {
-        setIsRecovery(true);
-        setErrorMessage("");
-        setSuccessMessage("Enter your new password.");
-      }
-    });
+  const loginMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
 
-    return () => subscription.unsubscribe();
-  }, []);
+      if (error) throw error;
+      return data;
+    },
 
-  async function handleSubmit(event) {
+    onSuccess: () => {
+      navigate(returnTo, { replace: true });
+    },
+
+    onError: (error) => {
+      setErrorMessage(error.message || "Could not log in.");
+    },
+  });
+
+  const forgotPasswordMutation = useMutation({
+    mutationFn: async (emailAddress) => {
+      const { error } = await supabase.auth.resetPasswordForEmail(
+        emailAddress,
+        {
+          redirectTo: `${window.location.origin}/reset-password`,
+        },
+      );
+
+      if (error) throw error;
+    },
+
+    onSuccess: () => {
+      setErrorMessage("");
+      setSuccessMessage("Password reset instructions were sent to your email.");
+    },
+
+    onError: (error) => {
+      setSuccessMessage("");
+      setErrorMessage(error.message || "Could not send the reset email.");
+    },
+  });
+
+  function handleLogin(event) {
     event.preventDefault();
-    setLoading(true);
     setErrorMessage("");
     setSuccessMessage("");
-
-    if (isRecovery) {
-      const { error } = await supabase.auth.updateUser({ password });
-
-      setLoading(false);
-
-      if (error) {
-        setErrorMessage(error.message);
-        return;
-      }
-
-      setPassword("");
-      setIsRecovery(false);
-      setSuccessMessage("Your password was updated successfully.");
-      return;
-    }
-
-    const { error } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    });
-
-    setLoading(false);
-
-    if (error) {
-      setErrorMessage(error.message);
-      return;
-    }
-
-    navigate(returnTo, { replace: true });
+    loginMutation.mutate();
   }
 
-  async function handleForgotPassword() {
+  function handleForgotPassword() {
     setErrorMessage("");
     setSuccessMessage("");
 
@@ -79,24 +77,11 @@ export default function LoginPage() {
       return;
     }
 
-    setLoading(true);
-
-    const { error } = await supabase.auth.resetPasswordForEmail(
-      email.trim(),
-      {
-        redirectTo: `${window.location.origin}/login`,
-      },
-    );
-
-    setLoading(false);
-
-    if (error) {
-      setErrorMessage(error.message);
-      return;
-    }
-
-    setSuccessMessage("Password reset instructions were sent to your email.");
+    forgotPasswordMutation.mutate(email.trim());
   }
+
+  const isLoading =
+    loginMutation.isPending || forgotPasswordMutation.isPending;
 
   return (
     <main
@@ -119,14 +104,12 @@ export default function LoginPage() {
           className="text-3xl font-semibold"
           style={{ fontFamily: theme.fontDisplay }}
         >
-          {isRecovery ? "Reset password" : "Log in"}
+          Log in
         </h1>
 
-        {!isRecovery && (
-          <p className="mt-2 text-sm text-slate-500">
-            Log in to continue with your order.
-          </p>
-        )}
+        <p className="mt-2 text-sm text-slate-500">
+          Log in to continue with your order.
+        </p>
 
         {successMessage && (
           <p
@@ -146,31 +129,26 @@ export default function LoginPage() {
           </p>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          {!isRecovery && (
-            <label className="block">
-              <span className="mb-1.5 block text-sm font-medium">Email</span>
-              <input
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                className="w-full rounded-md border border-slate-200 px-3 py-3 text-sm outline-none focus:border-[var(--accent)]"
-                style={{ "--accent": theme.accent }}
-              />
-            </label>
-          )}
+        <form onSubmit={handleLogin} className="mt-6 space-y-4">
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-medium">Email</span>
+            <input
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              className="w-full rounded-md border border-slate-200 px-3 py-3 text-sm outline-none focus:border-[var(--accent)]"
+              style={{ "--accent": theme.accent }}
+            />
+          </label>
 
           <label className="block">
-            <span className="mb-1.5 block text-sm font-medium">
-              {isRecovery ? "New password" : "Password"}
-            </span>
+            <span className="mb-1.5 block text-sm font-medium">Password</span>
             <input
               type="password"
+              autoComplete="current-password"
               required
-              minLength={6}
-              autoComplete={isRecovery ? "new-password" : "current-password"}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               className="w-full rounded-md border border-slate-200 px-3 py-3 text-sm outline-none focus:border-[var(--accent)]"
@@ -180,46 +158,40 @@ export default function LoginPage() {
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={isLoading}
             className="w-full rounded-md px-4 py-3 text-sm font-semibold disabled:opacity-60"
             style={{
               backgroundColor: theme.accent,
               color: theme.secondary,
             }}
           >
-            {loading
-              ? "Please wait..."
-              : isRecovery
-                ? "Update password"
-                : "Log in"}
+            {loginMutation.isPending ? "Logging in..." : "Log in"}
           </button>
         </form>
 
-        {!isRecovery && (
-          <>
-            <button
-              type="button"
-              onClick={handleForgotPassword}
-              disabled={loading}
-              className="mt-4 text-sm underline underline-offset-4 disabled:opacity-60"
-              style={{ color: theme.primary }}
-            >
-              Forgot password?
-            </button>
+        <button
+          type="button"
+          onClick={handleForgotPassword}
+          disabled={isLoading}
+          className="mt-4 text-sm underline underline-offset-4 disabled:opacity-60"
+          style={{ color: theme.primary }}
+        >
+          {forgotPasswordMutation.isPending
+            ? "Sending email..."
+            : "Forgot password?"}
+        </button>
 
-            <p className="mt-6 text-sm text-slate-600">
-              Don&apos;t have an account?{" "}
-              <Link
-                to="/signup"
-                state={{ from: returnTo }}
-                className="font-semibold underline underline-offset-4"
-                style={{ color: theme.accent }}
-              >
-                Sign up
-              </Link>
-            </p>
-          </>
-        )}
+        <p className="mt-6 text-sm text-slate-600">
+          Don&apos;t have an account?{" "}
+          <Link
+            to="/signup"
+            state={{ from: returnTo }}
+            className="font-semibold underline underline-offset-4"
+            style={{ color: theme.accent }}
+          >
+            Sign up
+          </Link>
+        </p>
       </section>
     </main>
   );

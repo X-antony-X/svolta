@@ -16,7 +16,7 @@ async function fetchProfile() {
 
   const { data: profile, error } = await supabase
     .from("profiles")
-    .select("id, full_name, email, phone, address")
+    .select("id, full_name, email, phone, address, role")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -30,6 +30,7 @@ async function fetchProfile() {
     email: profile?.email ?? user.email ?? "",
     phone: profile?.phone ?? metadata.phone ?? "",
     address: profile?.address ?? metadata.address ?? "",
+    role: profile?.role ?? "user",
   };
 }
 
@@ -117,13 +118,13 @@ export default function ProfilePage() {
 
       if (metadataError) throw metadataError;
 
-      // الاسم في الواجهة اسمه name؛ في الجدول عموده full_name.
       return {
         id: updatedProfile.id,
         email: updatedProfile.email,
         name: updatedProfile.full_name,
         phone: updatedProfile.phone,
         address: updatedProfile.address,
+        role: values.role ?? "user",
       };
     },
 
@@ -227,21 +228,48 @@ export default function ProfilePage() {
             >
               My account
             </h1>
+
+            {profile.role === "admin" && (
+              <span
+                className="mt-3 inline-flex rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-wider"
+                style={{
+                  backgroundColor: `${theme.accent}22`,
+                  color: theme.primary,
+                }}
+              >
+                Admin
+              </span>
+            )}
           </div>
 
-          {!isEditing && (
-            <button
-              type="button"
-              onClick={() => {
-                setSuccessMessage("");
-                setIsEditing(true);
-              }}
-              className="rounded-md border px-4 py-2 text-sm font-medium"
-              style={{ borderColor: theme.primary }}
-            >
-              Edit profile
-            </button>
-          )}
+          <div className="flex flex-wrap gap-2">
+            {profile.role === "admin" && (
+              <Link
+                to="/dashboard"
+                className="rounded-md px-4 py-2 text-sm font-semibold"
+                style={{
+                  backgroundColor: theme.accent,
+                  color: theme.secondary,
+                }}
+              >
+                Admin dashboard
+              </Link>
+            )}
+
+            {!isEditing && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSuccessMessage("");
+                  setIsEditing(true);
+                }}
+                className="rounded-md border px-4 py-2 text-sm font-medium"
+                style={{ borderColor: theme.primary }}
+              >
+                Edit profile
+              </button>
+            )}
+          </div>
         </div>
 
         {successMessage && (
@@ -260,7 +288,10 @@ export default function ProfilePage() {
           onSubmit={(event) => {
             event.preventDefault();
             setSuccessMessage("");
-            saveMutation.mutate(form);
+            saveMutation.mutate({
+              ...form,
+              role: profile.role,
+            });
           }}
           className="mt-7 space-y-5"
         >

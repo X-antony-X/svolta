@@ -1,6 +1,8 @@
 import { useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
+import { Link } from "react-router-dom";
+
 import { siteSettings } from "../../setting/siteSetting";
 import { supabase } from "../../setting/supabase";
 import ProductCard from "../shop/ProductsCard";
@@ -82,25 +84,21 @@ export default function Categories({ currency = "EGP" }) {
       id: "men",
       title: "Men",
       filter: (product) => product.category === "men",
-      href: "/shop?category=men",
     },
     {
       id: "women",
       title: "Women",
       filter: (product) => product.category === "women",
-      href: "/shop?category=women",
     },
     {
       id: "summer",
       title: "Summer",
       filter: (product) => product.collection === "summer",
-      href: "/shop?collection=summer",
     },
     {
       id: "winter",
       title: "Winter",
       filter: (product) => product.collection === "winter",
-      href: "/shop?collection=winter",
     },
   ];
 
@@ -144,7 +142,6 @@ export default function Categories({ currency = "EGP" }) {
     );
   }
 
-  // إخفاء القسم كله لو مفيش منتجات.
   if (visibleSections.length === 0) return null;
 
   return (
@@ -220,8 +217,8 @@ export default function Categories({ currency = "EGP" }) {
             </div>
           </div>
 
-          <a
-            href={section.href}
+          <Link
+            to="/products"
             className="mt-8 inline-flex items-center justify-center px-8 py-3 text-xs font-semibold uppercase tracking-widest transition-opacity hover:opacity-85"
             style={{
               backgroundColor: theme.accent,
@@ -229,7 +226,7 @@ export default function Categories({ currency = "EGP" }) {
             }}
           >
             Show more
-          </a>
+          </Link>
         </section>
       ))}
     </div>

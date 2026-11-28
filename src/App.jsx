@@ -9,6 +9,7 @@ import {
 import NavBar from "./components/header/NavBar";
 import Newsletter from "./components/footer/Newsletter";
 import Footer from "./components/footer/Footer";
+import ProtectedRoute from "./components/auth/ProtectedRoute";
 
 import HomePage from "./pages/HomePage";
 import ProductsPage from "./pages/ProductsPage";
@@ -22,7 +23,15 @@ import SvoltaSocietyPage from "./pages/SvoltaSocietyPage";
 import PaymentPage from "./pages/PaymentPage";
 import VodafoneCashPage from "./pages/VodafoneCashPage";
 import OrderSuccessPage from "./pages/OrderSuccessPage";
+import DashboardPage from "./components/control/DashboardPage";
 import ScrollToTop from "./setting/ScrollToTop";
+import AdminUsersPage from "./components/control/AdminUsersPage";
+import AdminFeedbackPage from "./components/control/AdminFeedbackPage";
+import AdminDashboardLayout from "./components/control/AdminDashboardLayout";
+import AdminHeroSlidesPage from "./components/control/AdminHeroSlidesPage";
+import AdminOrdersPage from "./components/control/AdminOrdersPage";
+import AdminContactSocialPage from "./components/control/AdminContactSocialPage";
+import ResetPasswordPage from "./pages/ResetPasswordPage";
 
 function MainLayout() {
   return (
@@ -39,6 +48,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <ScrollToTop />
+
       <Routes>
         <Route path="/" element={<MainLayout />}>
           <Route index element={<HomePage />} />
@@ -53,8 +63,22 @@ export default function App() {
           <Route path="signup" element={<SignUpPage />} />
           <Route path="profile" element={<ProfilePage />} />
           <Route path="svolta-society" element={<SvoltaSocietyPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="reset-password" element={<ResetPasswordPage />} />
         </Route>
+
+        <Route element={<ProtectedRoute allowedRoles={["admin"]} />}>
+          <Route path="/dashboard" element={<AdminDashboardLayout />}>
+            <Route index element={<Navigate to="products" replace />} />
+            <Route path="products" element={<DashboardPage />} />
+            <Route path="users" element={<AdminUsersPage />} />
+            <Route path="feedback" element={<AdminFeedbackPage />} />
+            <Route path="hero" element={<AdminHeroSlidesPage />} />
+            <Route path="orders" element={<AdminOrdersPage />} />
+            <Route path="contact-social" element={<AdminContactSocialPage />} />
+          </Route>
+        </Route>
+
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
   );

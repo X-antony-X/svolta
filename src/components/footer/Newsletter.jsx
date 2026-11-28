@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useMutation } from "@tanstack/react-query";
 import {
   Phone,
   MessageCircle,
@@ -6,24 +7,26 @@ import {
   MapPin,
   ArrowUpRight,
 } from "lucide-react";
+
 import { siteSettings } from "../../setting/siteSetting";
+import { supabase } from "../../setting/supabase";
 
 function getEmailAddress(value = "") {
   return (
-    value.match(/mailto:([^)\]]+)/i)?.[1] ||
+    value.match(/mailto:([^)]+)\)?/i)?.[1] ||
     value.match(/[^\s<>()]+@[^\s<>()]+\.[^\s<>()]+/)?.[0] ||
     ""
   );
 }
 
-export default function Newsletter({ onSubscribe }) {
+export default function Newsletter() {
   const { name, description, theme, contact, social } = siteSettings;
 
-  const [email, setEmail] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [message, setMessage] = useState("");
+  const [opinionType, setOpinionType] = useState("website");
+  const [opinion, setOpinion] = useState("");
+  const [feedbackMessage, setFeedbackMessage] = useState("");
 
-  const emailAddress = getEmailAddress(contact.email);
+  const emailAddress = getEmailAddress(contact.email || "");
   const phoneNumber = contact.phone?.replace(/[^\d+]/g, "");
   const whatsappNumber = contact.whatsapp?.replace(/\D/g, "");
 
@@ -63,29 +66,53 @@ export default function Newsletter({ onSubscribe }) {
     },
   ].filter(Boolean);
 
-  const socialLinks = Object.entries(social || {}).filter(([, url]) => url);
+  const socialLinks = Object.entries(social || {}).filter(([, url]) =>
+    Boolean(url),
+  );
 
-  async function handleSubmit(event) {
+  const feedbackMutation = useMutation({
+    mutationFn: async ({ type, text }) => {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      const { error } = await supabase.from("customer_feedback").insert({
+        user_id: session?.user?.id ?? null,
+        website_opinion: type === "website" ? text.trim() : null,
+        store_opinion: type === "store" ? text.trim() : null,
+      });
+
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      setOpinion("");
+      setFeedbackMessage("Thank you for sharing your opinion!");
+    },
+    onError: (error) => {
+      setFeedbackMessage(
+        error.message || "Could not send your opinion. Please try again.",
+      );
+    },
+  });
+
+  function handleSubmit(event) {
     event.preventDefault();
-    setMessage("");
+    setFeedbackMessage("");
 
-    if (!email.trim() || !onSubscribe) return;
-
-    try {
-      setIsSubmitting(true);
-      await onSubscribe(email.trim());
-      setEmail("");
-      setMessage("Thanks for subscribing!");
-    } catch {
-      setMessage("Something went wrong. Please try again.");
-    } finally {
-      setIsSubmitting(false);
+    if (opinion.trim().length < 2) {
+      setFeedbackMessage("Please write a little more before submitting.");
+      return;
     }
+
+    feedbackMutation.mutate({
+      type: opinionType,
+      text: opinion,
+    });
   }
 
   return (
     <footer
-      className="border-t px-5 py-12 sm:px-8 md:py-16"
+      className="border-t px-5 py-10 sm:px-8 md:py-12"
       style={{
         backgroundColor: theme.primary,
         color: theme.secondary,
@@ -93,8 +120,8 @@ export default function Newsletter({ onSubscribe }) {
         fontFamily: theme.fontSans,
       }}
     >
-      <div className="mx-auto grid max-w-7xl grid-cols-1 gap-12 lg:grid-cols-2 lg:gap-20">
-        {/* بيانات التواصل على اليسار */}
+      <div className="mx-auto grid max-w-7xl grid-cols-1 gap-10 lg:grid-cols-2 lg:gap-16">
+        {/* Contact details */}
         <div>
           <a
             href="/"
@@ -109,7 +136,7 @@ export default function Newsletter({ onSubscribe }) {
           </p>
 
           <h2
-            className="mb-5 mt-8 text-sm font-semibold uppercase tracking-[0.16em]"
+            className="mb-5 mt-7 text-sm font-semibold uppercase tracking-[0.16em]"
             style={{ color: theme.accent, fontFamily: theme.fontDisplay }}
           >
             Contact
@@ -121,7 +148,7 @@ export default function Newsletter({ onSubscribe }) {
                 <a
                   href={href || undefined}
                   target={external ? "_blank" : undefined}
-                  rel={external ? "noreferrer" : undefined}
+                  rel={external ? "noopener noreferrer" : undefined}
                   className="flex items-start gap-3 opacity-80 transition-opacity hover:opacity-100"
                 >
                   <Icon
@@ -136,13 +163,13 @@ export default function Newsletter({ onSubscribe }) {
           </ul>
 
           {socialLinks.length > 0 && (
-            <div className="mt-8 flex flex-wrap gap-3">
+            <div className="mt-7 flex flex-wrap gap-3">
               {socialLinks.map(([platform, url]) => (
                 <a
                   key={platform}
                   href={url}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm capitalize transition-colors"
                   style={{
                     borderColor: `${theme.accent}80`,
@@ -157,60 +184,104 @@ export default function Newsletter({ onSubscribe }) {
           )}
         </div>
 
-        {/* إدخال البريد على اليمين */}
-        <div className="flex flex-col items-center text-center lg:items-start lg:pt-2 lg:text-left">
+        {/* Feedback form */}
+        <div className="lg:pt-2">
           <h2
-            className="mb-3 text-xl font-semibold uppercase tracking-[0.12em] sm:text-2xl"
+            className="text-xl font-semibold uppercase tracking-[0.12em] sm:text-2xl"
             style={{ color: theme.accent, fontFamily: theme.fontDisplay }}
           >
-            Newsletter sign up
+            Your opinion
           </h2>
 
-          <p className="mb-6 max-w-md text-sm leading-6 opacity-75">
-            Sign up for exclusive updates, new arrivals, and special offers.
+          <p className="mt-2 text-sm leading-6 opacity-75">
+            Tell us what you think about our website or our store.
           </p>
 
-          <form
-            onSubmit={handleSubmit}
-            className="flex w-full max-w-lg flex-col overflow-hidden rounded-lg sm:flex-row"
-          >
-            <input
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="Enter your email address"
-              aria-label="Email address"
-              autoComplete="email"
+          <div className="mt-5 flex gap-2">
+            {[
+              { value: "website", label: "Website" },
+              { value: "store", label: "Svolta" },
+            ].map((option) => {
+              const selected = opinionType === option.value;
+
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => {
+                    setOpinionType(option.value);
+                    setFeedbackMessage("");
+                  }}
+                  aria-pressed={selected}
+                  className="rounded-full border px-4 py-2 text-xs font-semibold uppercase tracking-wider transition-colors"
+                  style={{
+                    borderColor: theme.accent,
+                    backgroundColor: selected ? theme.accent : "transparent",
+                    color: selected ? theme.primary : theme.secondary,
+                  }}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <form onSubmit={handleSubmit} className="mt-3 max-w-lg">
+            <label htmlFor="customer-opinion" className="sr-only">
+              Your opinion about {opinionType === "website" ? "the website" : "Svolta"}
+            </label>
+
+            <textarea
+              id="customer-opinion"
+              value={opinion}
+              onChange={(event) => setOpinion(event.target.value)}
+              placeholder={
+                opinionType === "website"
+                  ? "Share your thoughts about our website..."
+                  : "Share your thoughts about Svolta..."
+              }
+              rows={3}
+              maxLength={2000}
               required
-              className="min-w-0 flex-1 px-5 py-4 text-sm outline-none placeholder:text-slate-400 focus:ring-2"
+              className="w-full resize-y rounded-lg border px-4 py-3 text-sm outline-none transition focus:ring-2"
               style={{
                 backgroundColor: theme.secondary,
                 color: theme.primary,
+                borderColor: `${theme.accent}80`,
                 "--tw-ring-color": theme.accent,
               }}
             />
 
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="px-7 py-4 text-sm font-semibold uppercase tracking-wider transition-opacity hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-60"
-              style={{
-                backgroundColor: theme.accent,
-                color: theme.primary,
-              }}
-            >
-              {isSubmitting ? "Submitting..." : "Submit"}
-            </button>
+            <div className="mt-2 flex items-center justify-between gap-4">
+              <span className="text-xs opacity-60">
+                {opinion.length}/2000
+              </span>
+
+              <button
+                type="submit"
+                disabled={feedbackMutation.isPending || !opinion.trim()}
+                className="rounded-md px-5 py-2.5 text-xs font-semibold uppercase tracking-wider transition-opacity hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-50"
+                style={{
+                  backgroundColor: theme.accent,
+                  color: theme.primary,
+                }}
+              >
+                {feedbackMutation.isPending ? "Sending..." : "Send opinion"}
+              </button>
+            </div>
           </form>
 
-          {message && (
-            <p className="mt-4 text-sm" aria-live="polite">
-              {message}
+          {feedbackMessage && (
+            <p
+              className="mt-3 text-sm"
+              aria-live="polite"
+              role={feedbackMutation.isError ? "alert" : "status"}
+            >
+              {feedbackMessage}
             </p>
           )}
         </div>
       </div>
-
     </footer>
   );
 }

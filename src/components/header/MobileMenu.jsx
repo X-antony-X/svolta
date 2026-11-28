@@ -1,15 +1,60 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { Menu, X, UserRound } from "lucide-react";
+
 import { siteSettings } from "../../setting/siteSetting";
+import { supabase } from "../../setting/supabase";
 import { navLinks } from "./MainLinks";
 import ShopButton from "./ShopButton";
 
+const CURRENT_USER_QUERY_KEY = ["current-user"];
+
+async function fetchCurrentUser() {
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+
+  if (error) throw error;
+  return user;
+}
+
 export default function MobileMenu() {
-  const [isOpen, setIsOpen] = useState(false);
   const theme = siteSettings.theme;
+  const queryClient = useQueryClient();
+  const [isOpen, setIsOpen] = useState(false);
+
+  const { data: user } = useQuery({
+    queryKey: CURRENT_USER_QUERY_KEY,
+    queryFn: fetchCurrentUser,
+    staleTime: Infinity,
+    retry: false,
+  });
+
+  useEffect(() => {
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      queryClient.setQueryData(
+        CURRENT_USER_QUERY_KEY,
+        session?.user ?? null,
+      );
+    });
+
+    return () => subscription.unsubscribe();
+  }, [queryClient]);
 
   function closeMenu() {
     setIsOpen(false);
+  }
+
+  function getLinkPath(link) {
+    if (link.label === "Shop") return "/products";
+    if (link.label === "Svolta Society") return "/svolta-society";
+    if (link.label === "Fragrance Quiz") return "/#fragrance-quiz";
+
+    return link.path || "/";
   }
 
   return (
@@ -40,30 +85,31 @@ export default function MobileMenu() {
             link.label === "Shop" ? (
               <ShopButton
                 key={link.label}
-                href={link.href}
+                path="/products"
                 onClick={closeMenu}
                 className="my-1"
               />
             ) : (
-              <a
+              <Link
                 key={link.label}
-                href={link.href}
+                to={getLinkPath(link)}
                 onClick={closeMenu}
                 className="rounded-md px-3 py-3 text-center text-sm font-medium hover:bg-slate-100"
               >
                 {link.label}
-              </a>
+              </Link>
             ),
           )}
 
-          <a
-            href="#login"
+          <Link
+            to={user ? "/profile" : "/login"}
             onClick={closeMenu}
+            aria-label={user ? "Profile" : "Log in"}
             className="flex items-center justify-center gap-3 rounded-md px-3 py-3 text-center text-sm font-medium hover:bg-slate-100"
           >
             <UserRound size={19} strokeWidth={1.8} />
-            <span>Log in</span>
-          </a>
+            <span>{user ? "Profile" : "Log in"}</span>
+          </Link>
         </nav>
       )}
     </div>

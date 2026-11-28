@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
+import { Link } from "react-router-dom";
+
 import { siteSettings } from "../../setting/siteSetting";
 import { supabase } from "../../setting/supabase";
 import ProductCard from "../shop/ProductsCard";
@@ -91,10 +93,7 @@ async function fetchProducts() {
   });
 }
 
-export default function OffersSection({
-  currency = "EGP",
-  shopHref = "/shop",
-}) {
+export default function OffersSection({ currency = "EGP" }) {
   const theme = siteSettings.theme;
 
   const {
@@ -159,8 +158,8 @@ export default function OffersSection({
             </p>
           </div>
 
-          <a
-            href={shopHref}
+          <Link
+            to="/products"
             className="shrink-0 border px-4 py-2 text-[10px] font-semibold uppercase tracking-widest transition-colors hover:bg-[var(--accent)] md:px-7 md:text-xs"
             style={{
               borderColor: theme.accent,
@@ -169,7 +168,7 @@ export default function OffersSection({
             }}
           >
             Shop
-          </a>
+          </Link>
         </div>
 
         {isLoading && (

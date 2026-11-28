@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import {
   Play,
   Pause,
@@ -16,14 +17,12 @@ async function fetchHeroSlides() {
   const { data, error } = await supabase
     .from("hero_slides")
     .select(
-      "id, title, subtitle, media_type, storage_path, external_url, poster_path, button_label, button_href, sort_order, is_active, starts_at, ends_at",
+      "id, title, subtitle, media_type, storage_path, external_url, poster_path, button_label, sort_order, is_active, starts_at, ends_at",
     )
     .eq("is_active", true)
     .order("sort_order", { ascending: true });
 
-  if (error) {
-    throw error;
-  }
+  if (error) throw error;
 
   const now = Date.now();
 
@@ -54,7 +53,6 @@ async function fetchHeroSlides() {
         title: slide.title,
         desc: slide.subtitle,
         ctaLabel: slide.button_label,
-        ctaHref: slide.button_href,
       };
     })
     .filter(Boolean);
@@ -98,7 +96,6 @@ export default function HeroSection() {
     setCurrentIndex((index) => (index - 1 + slides.length) % slides.length);
   }, [slides.length]);
 
-  // ارجع لأول سلايد لو تغيرت البيانات وأصبح المؤشر خارج النطاق.
   useEffect(() => {
     if (slides.length > 0 && currentIndex >= slides.length) {
       setCurrentIndex(0);
@@ -106,7 +103,6 @@ export default function HeroSection() {
     }
   }, [currentIndex, slides.length]);
 
-  // تبديل الصور تلقائيًا كل خمس ثوانٍ.
   useEffect(() => {
     if (!isPlaying || !currentSlide || currentSlide.type === "video") return;
 
@@ -125,7 +121,6 @@ export default function HeroSection() {
     return () => clearInterval(interval);
   }, [currentIndex, currentSlide?.type, handleNext, isPlaying]);
 
-  // تشغيل الفيديو أو إيقافه مع زر التحكم.
   useEffect(() => {
     if (currentSlide?.type !== "video") return;
 
@@ -269,8 +264,8 @@ export default function HeroSection() {
           </h1>
 
           <div className="pointer-events-auto pt-5">
-            <a
-              href={currentSlide.ctaHref || "/shop"}
+            <Link
+              to="/products"
               className="inline-flex items-center justify-center px-7 py-3 text-xs font-semibold uppercase tracking-widest transition-opacity hover:opacity-85"
               style={{
                 backgroundColor: theme.accent,
@@ -278,7 +273,7 @@ export default function HeroSection() {
               }}
             >
               {currentSlide.ctaLabel || "Shop fragrances"}
-            </a>
+            </Link>
           </div>
         </div>
       </div>
