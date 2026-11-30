@@ -15,6 +15,7 @@ const categories = [
   { value: "all", label: "All categories" },
   { value: "men", label: "Men" },
   { value: "women", label: "Women" },
+  { value: "unisex", label: "Unisex" },
 ];
 
 const collections = [
@@ -195,7 +196,6 @@ export default function SidebarFilters({
 
   return (
     <>
-      {/* Desktop sidebar */}
       <aside
         className="hidden h-fit w-64 shrink-0 rounded-lg border border-slate-200 bg-white p-5 md:block lg:w-72"
         style={{
@@ -226,7 +226,6 @@ export default function SidebarFilters({
         {renderOptions()}
       </aside>
 
-      {/* Mobile drawer */}
       {isOpen && (
         <div className="fixed inset-0 z-50 md:hidden">
           <button

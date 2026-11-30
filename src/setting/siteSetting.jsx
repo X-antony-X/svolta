@@ -23,7 +23,7 @@ export const siteSettings = {
 
   contact: {
     phone: "+20123456789",
-    whatsapp: "01279354981",
+    whatsapp: "01064501700",
     email: "info@svolta.com",
     address: "123 Fashion Street, Cairo, Egypt",
     googleMaps: "https://maps.google.com/...",

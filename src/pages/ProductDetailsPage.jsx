@@ -1,10 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Loader2, ShoppingBag } from "lucide-react";
 
 import { siteSettings } from "../setting/siteSetting";
 import { supabase } from "../setting/supabase";
+
+const EMPTY_VARIANTS = [];
 
 async function fetchProduct(productId) {
   const { data, error } = await supabase
@@ -81,7 +83,15 @@ function formatPrice(price) {
 
 function addItemToCart(product, variant, imageUrl) {
   const storageKey = "svolta-cart";
-  const cart = JSON.parse(localStorage.getItem(storageKey) || "[]");
+
+  let cart = [];
+
+  try {
+    const savedCart = JSON.parse(localStorage.getItem(storageKey) || "[]");
+    cart = Array.isArray(savedCart) ? savedCart : [];
+  } catch {
+    cart = [];
+  }
 
   const existingItemIndex = cart.findIndex(
     (item) =>
@@ -139,28 +149,56 @@ export default function ProductDetailsPage() {
     });
   }, [product]);
 
-  const variants = product?.product_variants ?? [];
+  const variants = product?.product_variants ?? EMPTY_VARIANTS;
+
+  const availableVariants = useMemo(
+    () => variants.filter((variant) => Number(variant.quantity) > 0),
+    [variants],
+  );
+
+  useEffect(() => {
+    if (availableVariants.length === 1) {
+      setSelectedVariantId(String(availableVariants[0].id));
+      return;
+    }
+
+    setSelectedVariantId((currentId) => {
+      const currentVariantIsAvailable = availableVariants.some(
+        (variant) => String(variant.id) === currentId,
+      );
+
+      return currentVariantIsAvailable ? currentId : "";
+    });
+  }, [availableVariants, product?.id]);
+
   const selectedVariant =
-    variants.find((variant) => variant.id === selectedVariantId) ?? null;
+    variants.find(
+      (variant) => String(variant.id) === selectedVariantId,
+    ) ?? null;
 
   const activeImage = images[selectedImageIndex] ?? images[0] ?? null;
   const activeImageUrl = resolveImageUrl(activeImage);
   const saleActive = product ? isSaleActive(product) : false;
 
   const regularPrice = Number(
-    selectedVariant?.price ??
-      variants[0]?.price ??
-      product?.price ??
-      0,
+    selectedVariant?.price ?? variants[0]?.price ?? product?.price ?? 0,
   );
 
   const salePrice = saleActive
     ? regularPrice * (1 - Number(product.sale_percent) / 100)
     : regularPrice;
 
+  const needsVariantSelection =
+    availableVariants.length > 1 && !selectedVariant;
+
+  const allVariantsSoldOut =
+    variants.length > 0 && availableVariants.length === 0;
+
   const canAddToCart =
     variants.length === 0 ||
-    (selectedVariant && Number(selectedVariant.quantity) > 0);
+    Boolean(
+      selectedVariant && Number(selectedVariant.quantity) > 0,
+    );
 
   function handleAddToCart(goToCart = false) {
     if (!product || !canAddToCart) return;
@@ -240,7 +278,6 @@ export default function ProductDetailsPage() {
         </Link>
 
         <div className="grid gap-8 md:grid-cols-2 md:gap-10 lg:gap-16">
-          {/* صور المنتج */}
           <section
             aria-label="Product images"
             className="flex flex-col-reverse gap-3 md:flex-row"
@@ -293,7 +330,6 @@ export default function ProductDetailsPage() {
             </div>
           </section>
 
-          {/* تفاصيل المنتج */}
           <section className="py-1 md:py-3">
             <p
               className="mb-2 text-xs font-semibold uppercase tracking-[0.18em]"
@@ -344,7 +380,8 @@ export default function ProductDetailsPage() {
 
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                   {variants.map((variant) => {
-                    const isSelected = selectedVariantId === variant.id;
+                    const isSelected =
+                      String(selectedVariantId) === String(variant.id);
                     const isAvailable = Number(variant.quantity) > 0;
 
                     return (
@@ -353,7 +390,7 @@ export default function ProductDetailsPage() {
                         type="button"
                         disabled={!isAvailable}
                         onClick={() => {
-                          setSelectedVariantId(variant.id);
+                          setSelectedVariantId(String(variant.id));
                           setNotice("");
                         }}
                         aria-pressed={isSelected}
@@ -376,12 +413,6 @@ export default function ProductDetailsPage() {
                     );
                   })}
                 </div>
-
-                {!selectedVariant && (
-                  <p className="mt-3 text-xs text-slate-500">
-                    Select a size to continue.
-                  </p>
-                )}
               </div>
             )}
 
@@ -412,6 +443,25 @@ export default function ProductDetailsPage() {
               >
                 Buy now
               </button>
+
+              {needsVariantSelection && (
+                <p
+                  className="text-center text-xs"
+                  style={{ color: theme.accent }}
+                  aria-live="polite"
+                >
+                  Please select a size first.
+                </p>
+              )}
+
+              {allVariantsSoldOut && (
+                <p
+                  className="text-center text-xs text-red-600"
+                  aria-live="polite"
+                >
+                  This product is currently out of stock.
+                </p>
+              )}
             </div>
 
             {notice && (

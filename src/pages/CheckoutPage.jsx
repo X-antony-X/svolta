@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import ProductCard from "../components/shop/ProductsCard";
 import { siteSettings } from "../setting/siteSetting";
-import { supabase } from "../setting/supabase";
 
 const CART_KEY = "svolta-cart";
 
@@ -24,10 +23,7 @@ function formatPrice(value) {
 
 export default function CheckoutPage() {
   const theme = siteSettings.theme;
-  const navigate = useNavigate();
   const [cart, setCart] = useState(readCart);
-  const [checkingAuth, setCheckingAuth] = useState(false);
-  const [checkoutError, setCheckoutError] = useState("");
 
   useEffect(() => {
     function syncCart() {
@@ -76,33 +72,6 @@ export default function CheckoutPage() {
       total + Number(item.price || 0) * Number(item.quantity || 0),
     0,
   );
-
-  async function handleProceedToPayment() {
-    setCheckoutError("");
-    setCheckingAuth(true);
-
-    const { data, error } = await supabase.auth.getSession();
-
-    setCheckingAuth(false);
-
-    if (error) {
-      setCheckoutError(error.message);
-      return;
-    }
-
-    if (!data.session) {
-      navigate("/login", {
-        state: {
-          from: "/checkout",
-          message: "Please log in to continue.",
-        },
-      });
-      return;
-    }
-
-    // غيّر المسار ده لما تجهز صفحة الدفع.
-    navigate("/payment");
-  }
 
   return (
     <main
@@ -209,26 +178,15 @@ export default function CheckoutPage() {
                 Shipping cost will be confirmed with your order.
               </p>
 
-              {checkoutError && (
-                <p className="mt-4 text-sm text-red-600" role="alert">
-                  {checkoutError}
-                </p>
-              )}
-
               <Link
                 to="/payment"
-                type="button"
-                onClick={handleProceedToPayment}
-                disabled={checkingAuth}
-                className="cursor-pointer mt-5 flex w-full items-center justify-center rounded-md px-4 py-3 text-sm font-semibold disabled:opacity-60"
+                className="mt-5 flex w-full items-center justify-center rounded-md px-4 py-3 text-sm font-semibold"
                 style={{
                   backgroundColor: theme.accent,
                   color: theme.secondary,
                 }}
               >
-                {checkingAuth
-                  ? "Checking..."
-                  : "AGREE & PROCEED TO PAYMENT"}
+                AGREE &amp; PROCEED TO PAYMENT
               </Link>
             </aside>
           </div>

@@ -22,7 +22,7 @@ function createEmptyForm() {
     description: "",
     category: "men",
     collection: "summer",
-    sale_percent: "",
+    sale_price: "",
     sale_starts_at: "",
     sale_ends_at: "",
     is_active: true,
@@ -82,6 +82,7 @@ async function fetchAdminProducts() {
       description,
       category,
       collection,
+      sale_price,
       sale_percent,
       sale_starts_at,
       sale_ends_at,
@@ -122,8 +123,32 @@ async function saveProduct({ productId, form }) {
     throw new Error("Add at least one size with a price.");
   }
 
-  if (variants.some((variant) => !Number.isFinite(variant.price))) {
+  if (
+    variants.some(
+      (variant) =>
+        !Number.isFinite(variant.price) || variant.price < 0,
+    )
+  ) {
     throw new Error("Enter a valid price for every size.");
+  }
+
+  const salePrice =
+    form.sale_price === "" ? null : Number(form.sale_price);
+
+  if (
+    salePrice !== null &&
+    (!Number.isFinite(salePrice) || salePrice <= 0)
+  ) {
+    throw new Error("Enter a valid offer price.");
+  }
+
+  if (
+    salePrice !== null &&
+    salePrice >= Math.min(...variants.map((variant) => variant.price))
+  ) {
+    throw new Error(
+      "The offer price must be lower than the regular price of every size.",
+    );
   }
 
   const productPayload = {
@@ -132,7 +157,9 @@ async function saveProduct({ productId, form }) {
     description: form.description.trim(),
     category: form.category,
     collection: form.collection,
-    sale_percent: form.sale_percent === "" ? null : Number(form.sale_percent),
+    sale_price: salePrice,
+    // إيقاف النسب القديمة حتى لا تتعارض مع سعر العرض الجديد.
+    sale_percent: null,
     sale_starts_at: toIsoDate(form.sale_starts_at),
     sale_ends_at: toIsoDate(form.sale_ends_at),
     is_active: Boolean(form.is_active),
@@ -366,7 +393,7 @@ export default function DashboardPage() {
       description: product.description ?? "",
       category: product.category ?? "men",
       collection: product.collection ?? "summer",
-      sale_percent: product.sale_percent ?? "",
+      sale_price: product.sale_price ?? "",
       sale_starts_at: formatDateTimeInput(product.sale_starts_at),
       sale_ends_at: formatDateTimeInput(product.sale_ends_at),
       is_active: Boolean(product.is_active),
@@ -400,9 +427,7 @@ export default function DashboardPage() {
     setForm((current) => ({
       ...current,
       variants: current.variants.map((variant, variantIndex) =>
-        variantIndex === index
-          ? { ...variant, [key]: value }
-          : variant,
+        variantIndex === index ? { ...variant, [key]: value } : variant,
       ),
     }));
   }
@@ -551,6 +576,24 @@ export default function DashboardPage() {
           </p>
         )}
 
+        {saveMutation.isError && (
+          <p
+            className="mb-5 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700"
+            role="alert"
+          >
+            {saveMutation.error.message}
+          </p>
+        )}
+
+        {deleteMutation.isError && (
+          <p
+            className="mb-5 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700"
+            role="alert"
+          >
+            {deleteMutation.error.message}
+          </p>
+        )}
+
         {isLoading && (
           <div className="flex justify-center py-20">
             <Loader2
@@ -562,7 +605,10 @@ export default function DashboardPage() {
         )}
 
         {isError && (
-          <p className="rounded-lg bg-red-50 p-5 text-sm text-red-700" role="alert">
+          <p
+            className="rounded-lg bg-red-50 p-5 text-sm text-red-700"
+            role="alert"
+          >
             Could not load products: {error.message}
           </p>
         )}
@@ -575,7 +621,6 @@ export default function DashboardPage() {
 
         {!isLoading && !isError && filteredProducts.length > 0 && (
           <>
-            {/* Mobile product cards */}
             <div className="grid gap-4 sm:grid-cols-2 lg:hidden">
               {filteredProducts.map((product) => (
                 <ProductRow
@@ -589,7 +634,6 @@ export default function DashboardPage() {
               ))}
             </div>
 
-            {/* Desktop table */}
             <div className="hidden overflow-hidden rounded-xl border border-slate-200 bg-white lg:block">
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[900px] text-left text-sm">
@@ -737,7 +781,14 @@ function formatProductPrice(product) {
 
   if (prices.length === 0) return "No price";
 
-  return `EGP ${Math.min(...prices).toLocaleString("en-EG")}`;
+  const regularPrice = Math.min(...prices);
+  const salePrice = Number(product.sale_price);
+
+  if (Number.isFinite(salePrice) && salePrice > 0) {
+    return `EGP ${salePrice.toLocaleString("en-EG")} (was EGP ${regularPrice.toLocaleString("en-EG")})`;
+  }
+
+  return `EGP ${regularPrice.toLocaleString("en-EG")}`;
 }
 
 function StatusBadge({ active }) {
@@ -860,6 +911,7 @@ function ProductFormModal({
                 onChange={onFieldChange}
                 className={inputClass}
               >
+                <option value="unisex">Unisex</option>
                 <option value="men">Men</option>
                 <option value="women">Women</option>
               </select>
@@ -890,7 +942,9 @@ function ProductFormModal({
 
           <section>
             <div className="mb-3 flex items-center justify-between gap-3">
-              <h3 className="text-sm font-semibold">Sizes, prices, and stock</h3>
+              <h3 className="text-sm font-semibold">
+                Sizes, prices, and stock
+              </h3>
               <button
                 type="button"
                 onClick={onAddVariant}
@@ -926,8 +980,8 @@ function ProductFormModal({
                     onChange={(event) =>
                       onVariantChange(index, "price", event.target.value)
                     }
-                    placeholder="Price"
-                    aria-label="Price"
+                    placeholder="Regular price"
+                    aria-label="Regular price"
                     className={inputClass}
                   />
 
@@ -959,15 +1013,15 @@ function ProductFormModal({
           </section>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <FormField label="Sale percent">
+            <FormField label="Offer price (EGP) — leave empty for no offer">
               <input
-                name="sale_percent"
+                name="sale_price"
                 type="number"
-                min="0"
-                max="100"
-                value={form.sale_percent}
+                min="0.01"
+                step="0.01"
+                value={form.sale_price}
                 onChange={onFieldChange}
-                placeholder="No sale"
+                placeholder="Enter the final offer price"
                 className={inputClass}
               />
             </FormField>
@@ -986,7 +1040,7 @@ function ProductFormModal({
               </label>
             </div>
 
-            <FormField label="Sale starts">
+            <FormField label="Offer starts">
               <input
                 name="sale_starts_at"
                 type="datetime-local"
@@ -996,7 +1050,7 @@ function ProductFormModal({
               />
             </FormField>
 
-            <FormField label="Sale ends">
+            <FormField label="Offer ends">
               <input
                 name="sale_ends_at"
                 type="datetime-local"
@@ -1090,7 +1144,7 @@ function ProductFormModal({
             <button
               type="submit"
               disabled={isSaving}
-              className="rounded-md px-5 py-3 text-sm font-semibold text-white disabled:opacity-60"
+              className="rounded-md px-5 py-3 text-sm font-semibold disabled:opacity-60"
               style={{
                 backgroundColor: theme.primary,
                 color: theme.secondary,

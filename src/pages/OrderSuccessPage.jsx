@@ -39,12 +39,6 @@ export default function OrderSuccessPage() {
             : "Your order has been submitted successfully. We’ll contact you to confirm delivery details."}
         </p>
 
-        {location.state?.orderId && (
-          <p className="mt-4 text-xs text-slate-400">
-            Order reference: {location.state.orderId}
-          </p>
-        )}
-
         <Link
           to="/products"
           className="mt-7 inline-flex rounded-md px-5 py-3 text-sm font-semibold"

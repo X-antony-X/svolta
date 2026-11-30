@@ -7,7 +7,14 @@ import { supabase } from "../../setting/supabase";
 import ProductCard from "../shop/ProductsCard";
 
 function isSaleActive(product, now = Date.now()) {
-  if (!product.sale_percent || Number(product.sale_percent) <= 0) {
+  const salePrice = Number(product.sale_price);
+
+  if (
+    product.sale_price == null ||
+    String(product.sale_price).trim() === "" ||
+    !Number.isFinite(salePrice) ||
+    salePrice <= 0
+  ) {
     return false;
   }
 
@@ -45,7 +52,7 @@ async function fetchProducts() {
       description,
       category,
       collection,
-      sale_percent,
+      sale_price,
       sale_starts_at,
       sale_ends_at,
       created_at,

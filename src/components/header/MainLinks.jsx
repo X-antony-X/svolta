@@ -3,6 +3,7 @@ import ShopButton from "./ShopButton";
 
 export const navLinks = [
   { label: "Shop", path: "/products" },
+  { label: "Best Sellers", path: "/best-seller" },
   // { label: "Fragrance Quiz", path: "#fragrance-quiz" },
   { label: "Svolta Society", path: "/svolta-society" }
 ];

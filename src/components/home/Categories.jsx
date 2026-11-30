@@ -16,7 +16,7 @@ async function fetchProducts() {
       description,
       category,
       collection,
-      sale_percent,
+      sale_price,
       sale_starts_at,
       sale_ends_at,
       created_at,
@@ -45,14 +45,8 @@ async function fetchProducts() {
 
 function resolveProductImage(image) {
   if (!image) return null;
-
-  if (typeof image === "string") {
-    return image;
-  }
-
-  if (image.external_url) {
-    return image.external_url;
-  }
+  if (typeof image === "string") return image;
+  if (image.external_url) return image.external_url;
 
   if (image.storage_path) {
     return supabase.storage
@@ -80,6 +74,11 @@ export default function Categories({ currency = "EGP" }) {
   });
 
   const groups = [
+    {
+      id: "unisex",
+      title: "Unisex",
+      filter: (product) => product.category === "unisex",
+    },
     {
       id: "men",
       title: "Men",

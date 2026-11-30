@@ -45,6 +45,12 @@ const adminPages = [
     description: "Edit store contact details and social links",
     path: "/dashboard/contact-social",
     Icon: Settings2,
+  },
+  {
+    label: "Best Sellers",
+    description: "Manage best-selling products",
+    path: "/dashboard/best-seller-control",
+    Icon: Package,
   }
 ];
 

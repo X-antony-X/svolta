@@ -12,12 +12,13 @@ const CURRENT_USER_QUERY_KEY = ["current-user"];
 
 async function fetchCurrentUser() {
   const {
-    data: { user },
+    data: { session },
     error,
-  } = await supabase.auth.getUser();
+  } = await supabase.auth.getSession();
 
   if (error) throw error;
-  return user;
+
+  return session?.user ?? null;
 }
 
 export default function MobileMenu() {
@@ -58,23 +59,23 @@ export default function MobileMenu() {
   }
 
   return (
-    <div className="relative sm:hidden">
+    <div className="relative block shrink-0 sm:hidden">
       <button
         type="button"
         onClick={() => setIsOpen((open) => !open)}
         aria-label={isOpen ? "Close menu" : "Open menu"}
         aria-expanded={isOpen}
         aria-controls="mobile-menu"
-        className="grid h-9 w-9 place-items-center"
+        className="grid h-9 w-9 shrink-0 place-items-center"
       >
-        {isOpen ? <X size={22} /> : <Menu size={22} />}
+        {isOpen ? <X size={21} /> : <Menu size={21} />}
       </button>
 
       {isOpen && (
         <nav
           id="mobile-menu"
           aria-label="Mobile navigation"
-          className="absolute right-0 top-full z-50 mt-3 flex w-56 flex-col items-center gap-1 rounded-lg border border-slate-200 p-2 shadow-lg"
+          className="fixed left-2 right-2 top-[calc(4.5rem+env(safe-area-inset-top))] z-[100] mx-auto flex max-h-[calc(100dvh-5.5rem)] w-auto max-w-md flex-col items-center gap-1 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 p-3 shadow-xl"
           style={{
             backgroundColor: theme.secondary,
             color: theme.primary,
@@ -83,18 +84,19 @@ export default function MobileMenu() {
         >
           {navLinks.map((link) =>
             link.label === "Shop" ? (
-              <ShopButton
-                key={link.label}
-                path="/products"
-                onClick={closeMenu}
-                className="my-1"
-              />
+              <div key={link.label} className="flex w-full justify-center">
+                <ShopButton
+                  path="/products"
+                  onClick={closeMenu}
+                  className="my-1 max-w-full"
+                />
+              </div>
             ) : (
               <Link
                 key={link.label}
                 to={getLinkPath(link)}
                 onClick={closeMenu}
-                className="rounded-md px-3 py-3 text-center text-sm font-medium hover:bg-slate-100"
+                className="w-full rounded-md px-3 py-3 text-center text-sm font-medium transition-colors hover:bg-slate-100"
               >
                 {link.label}
               </Link>
@@ -105,9 +107,9 @@ export default function MobileMenu() {
             to={user ? "/profile" : "/login"}
             onClick={closeMenu}
             aria-label={user ? "Profile" : "Log in"}
-            className="flex items-center justify-center gap-3 rounded-md px-3 py-3 text-center text-sm font-medium hover:bg-slate-100"
+            className="flex w-full items-center justify-center gap-3 rounded-md px-3 py-3 text-center text-sm font-medium transition-colors hover:bg-slate-100"
           >
-            <UserRound size={19} strokeWidth={1.8} />
+            <UserRound size={18} strokeWidth={1.8} />
             <span>{user ? "Profile" : "Log in"}</span>
           </Link>
         </nav>

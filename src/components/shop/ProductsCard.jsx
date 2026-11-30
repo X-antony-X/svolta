@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
-  MessageCircle,
+  CreditCard,
   ShoppingBag,
   ChevronLeft,
   ChevronRight,
@@ -29,14 +29,17 @@ function getPrice(product) {
   return variants[0] ? Number(variants[0].price) : null;
 }
 
-function isSaleActive(product) {
-  if (product.sale_price != null || product.discount_price != null) {
-    return true;
-  }
+function hasSalePrice(product) {
+  return (
+    product.sale_price != null &&
+    String(product.sale_price).trim() !== "" &&
+    Number.isFinite(Number(product.sale_price)) &&
+    Number(product.sale_price) > 0
+  );
+}
 
-  if (!product.sale_percent || Number(product.sale_percent) <= 0) {
-    return false;
-  }
+function isSaleActive(product) {
+  if (!hasSalePrice(product)) return false;
 
   const now = Date.now();
   const hasStarted =
@@ -59,18 +62,6 @@ function formatPrice(value, currency) {
   }).format(Number(value));
 }
 
-function normalizeWhatsAppNumber(value = "") {
-  let digits = value.replace(/\D/g, "");
-
-  if (digits.startsWith("00")) {
-    digits = digits.slice(2);
-  } else if (digits.startsWith("0")) {
-    digits = `2${digits}`;
-  }
-
-  return digits;
-}
-
 function getSavedCart() {
   try {
     const cart = JSON.parse(localStorage.getItem("svolta-cart") || "[]");
@@ -91,6 +82,7 @@ export default function ProductCard({
   const theme = siteSettings.theme;
   const navigate = useNavigate();
   const touchStartX = useRef(null);
+
   const [activeImage, setActiveImage] = useState(0);
   const [cartMessage, setCartMessage] = useState("");
 
@@ -106,17 +98,10 @@ export default function ProductCard({
 
   const price = getPrice(product);
   const saleActive = isSaleActive(product);
-  const explicitSalePrice =
-    product.sale_price ?? product.discount_price ?? null;
+  const salePrice = saleActive ? Number(product.sale_price) : null;
+  const hasDiscount =
+    saleActive && price != null && salePrice < price;
 
-  const salePrice =
-    explicitSalePrice != null
-      ? Number(explicitSalePrice)
-      : saleActive && price != null
-        ? price * (1 - Number(product.sale_percent) / 100)
-        : null;
-
-  const hasDiscount = saleActive && salePrice != null && price != null;
   const variants = product.product_variants || [];
   const sizes =
     product.sizes ||
@@ -132,25 +117,16 @@ export default function ProductCard({
       .sort((a, b) => Number(a.price) - Number(b.price))[0] ?? null;
 
   const canAddToCart = variants.length === 0 || Boolean(cartVariant);
-  const whatsappNumber = normalizeWhatsAppNumber(
-    siteSettings.contact?.whatsapp || "",
-  );
 
   const productHref =
     product.href || (product.id ? `/products/${product.id}` : "/products");
 
-  function handleAddToCart() {
-    if (!canAddToCart) return;
+  function addProductToCart() {
+    if (!canAddToCart) return false;
 
     const variantId = cartVariant?.id ?? null;
     const variantPrice = Number(cartVariant?.price ?? price ?? 0);
-
-    const itemPrice =
-      explicitSalePrice != null
-        ? Number(explicitSalePrice)
-        : saleActive && product.sale_percent
-          ? variantPrice * (1 - Number(product.sale_percent) / 100)
-          : variantPrice;
+    const itemPrice = hasDiscount ? salePrice : variantPrice;
 
     const cart = getSavedCart();
     const existingIndex = cart.findIndex(
@@ -181,75 +157,24 @@ export default function ProductCard({
       window.dispatchEvent(new Event("svolta-cart-updated"));
       setCartMessage("Added to bag");
       window.setTimeout(() => setCartMessage(""), 1500);
+      return true;
     } catch (error) {
       console.error("Could not add product to cart:", error);
+      return false;
     }
   }
 
-  function handleWhatsAppOrder(event) {
+  function handleAddToCart() {
+    addProductToCart();
+  }
+
+  function handleOrderNow(event) {
     event.preventDefault();
     event.stopPropagation();
 
-    if (!whatsappNumber) return;
-
-    const variantDetails = variants.length
-      ? variants
-          .map((variant) => {
-            const variantPrice = formatPrice(variant.price, currency);
-            const stock =
-              variant.quantity == null
-                ? ""
-                : Number(variant.quantity) > 0
-                  ? "متوفر"
-                  : "غير متوفر";
-
-            return [
-              `- ${variant.size || "الحجم"}`,
-              variantPrice ? `السعر: ${variantPrice}` : "",
-              stock,
-            ]
-              .filter(Boolean)
-              .join(" | ");
-          })
-          .join("\n")
-      : sizes.length
-        ? sizes.join("، ")
-        : "غير محدد";
-
-    const currentPrice = hasDiscount
-      ? formatPrice(salePrice, currency)
-      : formatPrice(price, currency);
-
-    const productUrl =
-      typeof window !== "undefined"
-        ? new URL(productHref, window.location.origin).href
-        : productHref;
-
-    const message = [
-      "مساء الخير، كنت عايز أطلب المنتج ده:",
-      "",
-      `اسم المنتج: ${product.name || "غير محدد"}`,
-      product.description
-        ? `الوصف: ${product.description}`
-        : "",
-      `السعر: ${currentPrice || "غير محدد"}`,
-      hasDiscount ? `السعر قبل الخصم: ${formatPrice(price, currency)}` : "",
-      product.sale_percent
-        ? `نسبة الخصم: ${product.sale_percent}%`
-        : "",
-      product.category ? `التصنيف: ${product.category}` : "",
-      product.collection ? `المجموعة: ${product.collection}` : "",
-      `الأحجام المتاحة:\n${variantDetails}`,
-      `رابط المنتج: ${productUrl}`,
-    ]
-      .filter(Boolean)
-      .join("\n");
-
-    const whatsappUrl = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(
-      message,
-    )}`;
-
-    window.open(whatsappUrl, "_blank", "noopener,noreferrer");
+    if (addProductToCart()) {
+      navigate("/payment");
+    }
   }
 
   function handleCardClick(event) {
@@ -352,9 +277,7 @@ export default function ProductCard({
               color: theme.primary,
             }}
           >
-            {product.sale_percent
-              ? `-${Math.round(Number(product.sale_percent))}%`
-              : "Offer"}
+            Offer
           </span>
         )}
 
@@ -417,12 +340,12 @@ export default function ProductCard({
 
               <button
                 type="button"
-                onClick={handleWhatsAppOrder}
-                disabled={!whatsappNumber}
+                onClick={handleOrderNow}
+                disabled={!canAddToCart}
                 title={
-                  whatsappNumber
-                    ? "Order via WhatsApp"
-                    : "WhatsApp number is not configured"
+                  canAddToCart
+                    ? "Continue to payment"
+                    : "This product is sold out"
                 }
                 className="flex w-full items-center justify-center gap-2 py-2 text-[9px] font-bold uppercase tracking-widest transition-opacity hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-50"
                 style={{
@@ -430,7 +353,7 @@ export default function ProductCard({
                   color: theme.primary,
                 }}
               >
-                <MessageCircle size={13} />
+                <CreditCard size={13} />
                 Order now
               </button>
             </div>
@@ -483,15 +406,15 @@ export default function ProductCard({
           >
             <button
               type="button"
-              onClick={handleWhatsAppOrder}
-              disabled={!whatsappNumber}
+              onClick={handleOrderNow}
+              disabled={!canAddToCart}
               className="flex flex-1 items-center justify-center gap-1 text-[7px] font-bold uppercase tracking-wide disabled:cursor-not-allowed disabled:opacity-50 sm:text-[8px]"
               style={{
                 backgroundColor: theme.primary,
                 color: theme.secondary,
               }}
             >
-              <MessageCircle size={10} />
+              <CreditCard size={10} />
               Order now
             </button>
 

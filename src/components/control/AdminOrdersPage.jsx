@@ -67,7 +67,11 @@ const STATUS_STYLES = {
 function convertArabicDigits(value) {
   return String(value ?? "").replace(/[٠-٩۰-۹]/g, (digit) => {
     const code = digit.charCodeAt(0);
-    return String(code >= 0x0660 && code <= 0x0669 ? code - 0x0660 : code - 0x06f0);
+    return String(
+      code >= 0x0660 && code <= 0x0669
+        ? code - 0x0660
+        : code - 0x06f0,
+    );
   });
 }
 
@@ -76,7 +80,7 @@ function isPhoneNumber(value) {
 
   const raw = convertArabicDigits(value).trim();
 
-  // يمنع اعتبار الإيميل رقم هاتف حتى لو كان يحتوي على أرقام
+  // يمنع اعتبار الإيميل رقم هاتف حتى لو كان يحتوي على أرقام.
   if (!raw || /[a-z@]/i.test(raw)) return false;
 
   const digits = raw.replace(/\D/g, "");
@@ -87,7 +91,7 @@ async function fetchOrders() {
   const { data: orders, error: ordersError } = await supabase
     .from("orders")
     .select(
-      "id,user_id,customer_name,customer_email,customer_phone,customer_address,payment_method,transfer_phone,transfer_image_path,items,subtotal,status,created_at",
+      "id,user_id,customer_name,customer_email,customer_phone,customer_address,customer_governorate,payment_method,transfer_phone,transfer_image_path,items,subtotal,status,created_at",
     )
     .order("created_at", { ascending: false });
 
@@ -136,6 +140,7 @@ async function fetchOrders() {
         !orderAddress || addressIsEmail
           ? profile.address || ""
           : orderAddress,
+      customer_governorate: order.customer_governorate || "",
     };
   });
 }
@@ -214,10 +219,8 @@ function getWhatsAppUrl(phone, order) {
   if (digits.startsWith("00")) {
     digits = digits.slice(2);
   } else if (digits.startsWith("0")) {
-    // رقم مصري محلي مثل 01279354981
     digits = `20${digits.slice(1)}`;
   } else if (!digits.startsWith("20") && digits.length <= 11) {
-    // رقم مصري اتخزن من غير الصفر الأول أو كود الدولة
     digits = `20${digits}`;
   }
 
@@ -289,6 +292,7 @@ export default function AdminOrdersPage() {
         order.customer_name,
         order.customer_email,
         order.customer_phone,
+        order.customer_governorate,
       ]
         .filter(Boolean)
         .join(" ")
@@ -434,6 +438,12 @@ export default function AdminOrdersPage() {
                   {order.customer_address && (
                     <p className="mt-1 break-words text-sm opacity-70">
                       {order.customer_address}
+                    </p>
+                  )}
+
+                  {order.customer_governorate && (
+                    <p className="mt-1 break-words text-sm opacity-70">
+                      Governorate: {order.customer_governorate}
                     </p>
                   )}
 
