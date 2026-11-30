@@ -56,7 +56,7 @@ const adminPages = [
   {
     label: "Manage bundles",
     description: "Create and manage product bundles",
-    path: "/dashboard/bundles",
+    path: "/dashboard/bundle-control",
     Icon: Layers3,
   },
   {
