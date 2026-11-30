@@ -34,6 +34,9 @@ import AdminContactSocialPage from "./components/control/AdminContactSocialPage"
 import ResetPasswordPage from "./pages/ResetPasswordPage";
 import BestSellerPage from "./pages/BestSellerPage";
 import AdminBestSellerPage from "./components/control/AdminBestSellerPage";
+import AdminBundlePage from "./components/control/AdminBundlesPage";
+import BundelsPage from "./pages/BundlesPage";
+import BundleDetailsPage from "./pages/BundleDetailsPage";
 
 function MainLayout() {
   return (
@@ -67,6 +70,8 @@ export default function App() {
           <Route path="svolta-society" element={<SvoltaSocietyPage />} />
           <Route path="reset-password" element={<ResetPasswordPage />} />
           <Route path="best-seller" element={<BestSellerPage />} />
+          <Route path="bundles" element={<BundelsPage />} />
+          <Route path="bundles/:id" element={<BundleDetailsPage />} />
         </Route>
 
         <Route element={<ProtectedRoute allowedRoles={["admin"]} />}>
@@ -79,6 +84,7 @@ export default function App() {
             <Route path="orders" element={<AdminOrdersPage />} />
             <Route path="contact-social" element={<AdminContactSocialPage />} />
             <Route path="best-seller-control" element={<AdminBestSellerPage />} />
+            <Route path="bundle-control" element={<AdminBundlePage />} />
           </Route>
         </Route>
 

@@ -19,7 +19,7 @@ export default function Footer() {
 
   return (
     <footer
-      className="border-t px-3 py-3 sm:px-5 sm:py-4"
+      className="border-t px-3 py-4 sm:px-5 sm:py-4"
       style={{
         backgroundColor: theme.primary,
         color: theme.secondary,
@@ -27,8 +27,8 @@ export default function Footer() {
         fontFamily: theme.fontSans,
       }}
     >
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-2">
-        <p className="whitespace-nowrap text-[9px] font-medium uppercase tracking-[0.08em] sm:text-xs sm:tracking-wider">
+      <div className="mx-auto flex max-w-7xl flex-col items-center justify-center gap-3 sm:flex-row sm:justify-between sm:gap-2">
+        <p className="text-center text-[9px] font-medium uppercase tracking-[0.08em] sm:text-left sm:text-xs sm:tracking-wider">
           <span
             className="font-semibold tracking-wider"
             style={{ fontFamily: theme.fontDisplay }}
