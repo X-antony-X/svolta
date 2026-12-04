@@ -48,7 +48,7 @@ export default function SignUpPage() {
             phone: values.phone,
             address: values.address.trim(),
           },
-          emailRedirectTo: `${window.location.origin}/profile`,
+          emailRedirectTo: "https://svolta.vercel.app/profile",
         },
       });
 

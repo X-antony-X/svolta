@@ -62,6 +62,14 @@ async function fetchDeliveryFees() {
 }
 
 async function validatePromoCode(code) {
+  const {
+    data: { session },
+    error: sessionError,
+  } = await supabase.auth.getSession();
+
+  if (sessionError) throw sessionError;
+  if (!session?.user) throw new Error("PROMO_LOGIN_REQUIRED");
+
   const { data, error } = await supabase.rpc("validate_promo_code", {
     p_code: code,
   });
@@ -208,6 +216,7 @@ export default function PaymentPage() {
   const [promoInput, setPromoInput] = useState("");
   const [appliedPromo, setAppliedPromo] = useState(null);
   const [promoMessage, setPromoMessage] = useState("");
+  const [promoRequiresLogin, setPromoRequiresLogin] = useState(false);
 
   const { data: savedCustomer } = useQuery({
     queryKey: CUSTOMER_QUERY_KEY,
@@ -248,13 +257,21 @@ export default function PaymentPage() {
       setAppliedPromo(promo);
       setPromoInput(promo.code);
       setPromoMessage(`${promo.discountPercent}% discount applied.`);
+      setPromoRequiresLogin(false);
       setFormError("");
       localStorage.setItem(PROMO_KEY, JSON.stringify(promo));
     },
     onError: (error) => {
+      const requiresLogin = error?.message?.includes("PROMO_LOGIN_REQUIRED");
+
       setAppliedPromo(null);
+      setPromoRequiresLogin(requiresLogin);
       localStorage.removeItem(PROMO_KEY);
-      setPromoMessage(getOrderErrorMessage(error));
+      setPromoMessage(
+        requiresLogin
+          ? "Please log in or create an account to use a promo code."
+          : getOrderErrorMessage(error),
+      );
     },
   });
 
@@ -320,6 +337,7 @@ export default function PaymentPage() {
     }
 
     setPromoMessage("");
+    setPromoRequiresLogin(false);
     promoMutation.mutate(normalizedCode);
   }
 
@@ -539,6 +557,7 @@ export default function PaymentPage() {
                   onChange={(event) => {
                     setPromoInput(event.target.value.toUpperCase());
                     setAppliedPromo(null);
+                    setPromoRequiresLogin(false);
                     setPromoMessage("");
                     localStorage.removeItem(PROMO_KEY);
                   }}
@@ -578,6 +597,40 @@ export default function PaymentPage() {
                 >
                   {promoMessage}
                 </p>
+              )}
+
+              {promoRequiresLogin && (
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-lg border border-slate-200 p-4">
+                    <p className="text-sm font-medium">Don’t have an account?</p>
+                    <Link
+                      to="/signup"
+                      state={{ from: "/payment", promoCode: promoInput }}
+                      className="mt-3 inline-flex w-full items-center justify-center rounded-md px-4 py-2.5 text-sm font-semibold"
+                      style={{
+                        backgroundColor: theme.accent,
+                        color: theme.primary,
+                      }}
+                    >
+                      Sign up
+                    </Link>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-200 p-4">
+                    <p className="text-sm font-medium">Already have an account?</p>
+                    <Link
+                      to="/login"
+                      state={{ from: "/payment" }}
+                      className="mt-3 inline-flex w-full items-center justify-center rounded-md border px-4 py-2.5 text-sm font-semibold"
+                      style={{
+                        borderColor: theme.primary,
+                        color: theme.primary,
+                      }}
+                    >
+                      Log in
+                    </Link>
+                  </div>
+                </div>
               )}
             </section>
 

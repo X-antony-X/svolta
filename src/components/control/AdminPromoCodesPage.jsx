@@ -1,6 +1,15 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Loader2, Plus, Save, Tag, Ticket } from "lucide-react";
+import {
+  Check,
+  Loader2,
+  Plus,
+  Save,
+  Tag,
+  Ticket,
+  Users,
+  XCircle,
+} from "lucide-react";
 
 import { siteSettings } from "../../setting/siteSetting";
 import { supabase } from "../../setting/supabase";
@@ -8,19 +17,41 @@ import { supabase } from "../../setting/supabase";
 const PROMO_CODES_QUERY_KEY = ["admin-promo-codes"];
 
 async function fetchPromoCodes() {
-  const { data, error } = await supabase
-    .from("promo_codes")
-    .select(
-      "id, code, discount_percent, is_active, used_at, used_order_id, created_at, updated_at",
-    )
-    .order("created_at", { ascending: false });
+  const [promoResult, redemptionResult] = await Promise.all([
+    supabase
+      .from("promo_codes")
+      .select(
+        "id,code,discount_percent,is_active,created_at,updated_at",
+      )
+      .order("created_at", { ascending: false }),
 
-  if (error) throw error;
-  return data ?? [];
+    supabase
+      .from("promo_code_redemptions")
+      .select(
+        "id,promo_code_id,user_id,order_id,account_name,account_email,redeemed_at",
+      )
+      .order("redeemed_at", { ascending: false }),
+  ]);
+
+  if (promoResult.error) throw promoResult.error;
+  if (redemptionResult.error) throw redemptionResult.error;
+
+  const redemptionsByPromo = new Map();
+
+  for (const redemption of redemptionResult.data ?? []) {
+    const existing = redemptionsByPromo.get(redemption.promo_code_id) ?? [];
+    existing.push(redemption);
+    redemptionsByPromo.set(redemption.promo_code_id, existing);
+  }
+
+  return (promoResult.data ?? []).map((promo) => ({
+    ...promo,
+    redemptions: redemptionsByPromo.get(promo.id) ?? [],
+  }));
 }
 
 function formatDate(value) {
-  if (!value) return "";
+  if (!value) return "—";
 
   return new Intl.DateTimeFormat("en-EG", {
     dateStyle: "medium",
@@ -54,21 +85,17 @@ export default function AdminPromoCodesPage() {
     mutationFn: async (newPromo) => {
       const {
         data: { user },
+        error: userError,
       } = await supabase.auth.getUser();
 
-      const { data, error } = await supabase
-        .from("promo_codes")
-        .insert({
-          ...newPromo,
-          created_by: user?.id ?? null,
-        })
-        .select(
-          "id, code, discount_percent, is_active, used_at, used_order_id, created_at, updated_at",
-        )
-        .single();
+      if (userError) throw userError;
+
+      const { error } = await supabase.from("promo_codes").insert({
+        ...newPromo,
+        created_by: user?.id ?? null,
+      });
 
       if (error) throw error;
-      return data;
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({
@@ -107,19 +134,39 @@ export default function AdminPromoCodesPage() {
     event.preventDefault();
     setMessage("");
 
+    const normalizedCode = code.trim().toUpperCase();
+    const discount = Number(discountPercent);
+
+    if (!normalizedCode) {
+      setMessage("Enter a promo code.");
+      return;
+    }
+
+    if (!Number.isFinite(discount) || discount <= 0 || discount > 100) {
+      setMessage("Discount must be greater than 0 and no more than 100.");
+      return;
+    }
+
     createMutation.mutate({
-      code: code.trim().toUpperCase(),
-      discount_percent: Number(discountPercent),
+      code: normalizedCode,
+      discount_percent: discount,
       is_active: activateOnCreate,
     });
   }
 
-  function toggleActive(promo) {
-    if (promo.used_at) return;
+  function setPromoActive(promo, nextActive) {
+    if (promo.is_active === nextActive) return;
+
+    if (
+      !nextActive &&
+      !window.confirm(`End the validity of ${promo.code}?`)
+    ) {
+      return;
+    }
 
     updateMutation.mutate({
       id: promo.id,
-      changes: { is_active: !promo.is_active },
+      changes: { is_active: nextActive },
     });
   }
 
@@ -161,7 +208,8 @@ export default function AdminPromoCodesPage() {
             Promo codes
           </h1>
           <p className="mt-1 text-sm opacity-65">
-            Create one-use codes and choose their discount.
+            Each account can redeem a code once. Codes can be used by multiple
+            accounts while active.
           </p>
         </div>
       </header>
@@ -281,103 +329,153 @@ export default function AdminPromoCodesPage() {
         </div>
       )}
 
-      <div className="space-y-3">
+      <div className="space-y-4">
         {promoCodes.map((promo) => {
-          const used = Boolean(promo.used_at);
+          const redemptions = promo.redemptions ?? [];
 
           return (
             <article
               key={promo.id}
-              className="grid gap-4 rounded-xl border p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+              className="min-w-0 rounded-xl border bg-white p-4 sm:p-5"
               style={{ borderColor: `${theme.primary}20` }}
             >
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Tag size={16} style={{ color: theme.accent }} />
-                  <h3 className="break-all font-bold tracking-wide">
-                    {promo.code}
-                  </h3>
-                  <span
-                    className="rounded-full px-2.5 py-1 text-[11px] font-semibold"
-                    style={{
-                      backgroundColor: used
-                        ? "#FEE2E2"
-                        : promo.is_active
+              <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Tag size={16} style={{ color: theme.accent }} />
+
+                    <h3 className="break-all font-bold tracking-wide">
+                      {promo.code}
+                    </h3>
+
+                    <span
+                      className="rounded-full px-2.5 py-1 text-[11px] font-semibold"
+                      style={{
+                        backgroundColor: promo.is_active
                           ? "#DCFCE7"
                           : "#F1F5F9",
-                      color: used
-                        ? "#991B1B"
-                        : promo.is_active
-                          ? "#166534"
-                          : "#475569",
-                    }}
-                  >
-                    {used ? "Used / expired" : promo.is_active ? "Active" : "Inactive"}
-                  </span>
+                        color: promo.is_active ? "#166534" : "#475569",
+                      }}
+                    >
+                      {promo.is_active ? "Active" : "Inactive"}
+                    </span>
+
+                    <span
+                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold"
+                      style={{
+                        backgroundColor: `${theme.accent}18`,
+                        color: theme.primary,
+                      }}
+                    >
+                      <Users size={13} />
+                      {redemptions.length}{" "}
+                      {redemptions.length === 1 ? "use" : "uses"}
+                    </span>
+                  </div>
+
+                  <p className="mt-2 text-xs opacity-60">
+                    Created {formatDate(promo.created_at)}
+                  </p>
+
+                  {redemptions.length > 0 && (
+                    <details className="mt-4 rounded-lg border border-slate-200">
+                      <summary className="cursor-pointer px-3 py-2.5 text-sm font-semibold">
+                        View accounts that used this code ({redemptions.length})
+                      </summary>
+
+                      <div className="max-h-64 space-y-2 overflow-y-auto border-t border-slate-200 p-3">
+                        {redemptions.map((redemption) => (
+                          <div
+                            key={redemption.id}
+                            className="rounded-lg bg-slate-50 p-3"
+                          >
+                            <p className="break-words text-sm font-semibold">
+                              {redemption.account_name || "Customer"}
+                            </p>
+
+                            {redemption.account_email && (
+                              <p className="mt-1 break-all text-xs opacity-65">
+                                {redemption.account_email}
+                              </p>
+                            )}
+
+                            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] opacity-60">
+                              <span>
+                                Used {formatDate(redemption.redeemed_at)}
+                              </span>
+                              {redemption.order_id && (
+                                <span className="break-all">
+                                  Order: {redemption.order_id}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  )}
                 </div>
 
-                <p className="mt-2 text-xs opacity-60">
-                  Created {formatDate(promo.created_at)}
-                  {promo.used_at && ` · Used ${formatDate(promo.used_at)}`}
-                </p>
-              </div>
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="text-xs font-medium">
+                    Discount %
+                    <input
+                      type="number"
+                      min="0.01"
+                      max="100"
+                      step="0.01"
+                      value={
+                        discountEdits[promo.id] ?? promo.discount_percent
+                      }
+                      onChange={(event) =>
+                        setDiscountEdits((current) => ({
+                          ...current,
+                          [promo.id]: event.target.value,
+                        }))
+                      }
+                      className="mt-1 block w-24 rounded-md border px-2 py-2 text-sm outline-none"
+                      style={{ borderColor: `${theme.primary}25` }}
+                    />
+                  </label>
 
-              <div className="flex flex-wrap items-end gap-2">
-                <label className="text-xs font-medium">
-                  Discount %
-                  <input
-                    type="number"
-                    min="0.01"
-                    max="100"
-                    step="0.01"
-                    disabled={used}
-                    value={
-                      discountEdits[promo.id] ?? promo.discount_percent
-                    }
-                    onChange={(event) =>
-                      setDiscountEdits((current) => ({
-                        ...current,
-                        [promo.id]: event.target.value,
-                      }))
-                    }
-                    className="mt-1 block w-24 rounded-md border px-2 py-2 text-sm outline-none disabled:opacity-50"
+                  <button
+                    type="button"
+                    onClick={() => saveDiscount(promo)}
+                    disabled={updateMutation.isPending}
+                    aria-label={`Save discount for ${promo.code}`}
+                    title="Save discount"
+                    className="grid h-9 w-9 place-items-center rounded-md border disabled:cursor-wait disabled:opacity-40"
                     style={{ borderColor: `${theme.primary}25` }}
-                  />
-                </label>
+                  >
+                    <Save size={16} />
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => saveDiscount(promo)}
-                  disabled={used || updateMutation.isPending}
-                  aria-label={`Save discount for ${promo.code}`}
-                  title="Save discount"
-                  className="grid h-9 w-9 place-items-center rounded-md border disabled:cursor-not-allowed disabled:opacity-40"
-                  style={{ borderColor: `${theme.primary}25` }}
-                >
-                  <Save size={16} />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => toggleActive(promo)}
-                  disabled={used || updateMutation.isPending}
-                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-40"
-                  style={{
-                    backgroundColor: promo.is_active
-                      ? `${theme.primary}10`
-                      : theme.accent,
-                    color: theme.primary,
-                  }}
-                >
                   {promo.is_active ? (
-                    "Deactivate"
+                    <button
+                      type="button"
+                      onClick={() => setPromoActive(promo, false)}
+                      disabled={updateMutation.isPending}
+                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-red-200 px-3 text-xs font-semibold text-red-700 disabled:cursor-wait disabled:opacity-50"
+                    >
+                      <XCircle size={15} />
+                      End validity
+                    </button>
                   ) : (
-                    <>
-                      <Check size={14} />
+                    <button
+                      type="button"
+                      onClick={() => setPromoActive(promo, true)}
+                      disabled={updateMutation.isPending}
+                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-semibold disabled:cursor-wait disabled:opacity-50"
+                      style={{
+                        backgroundColor: theme.accent,
+                        color: theme.primary,
+                      }}
+                    >
+                      <Check size={15} />
                       Activate
-                    </>
+                    </button>
                   )}
-                </button>
+                </div>
               </div>
             </article>
           );
