@@ -12,6 +12,8 @@ import {
   Star,
   Users,
   X,
+  Ticket,
+  Truck,
 } from "lucide-react";
 
 import { siteSettings } from "../../setting/siteSetting";
@@ -64,6 +66,18 @@ const adminPages = [
     description: "Manage best-selling products",
     path: "/dashboard/best-seller-control",
     Icon: Star,
+  },
+  {
+    label: "Promo codes",
+    description: "Create and manage one-use discounts",
+    path: "/dashboard/promo-codes",
+    Icon: Ticket,
+  },
+  {
+    label: "Delivery fees",
+    description: "Set delivery costs by governorate",
+    path: "/dashboard/delivery-fees",
+    Icon: Truck,
   },
 ];
 

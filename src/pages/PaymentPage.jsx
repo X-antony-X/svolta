@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
-import { Banknote, Check, Wallet } from "lucide-react";
+import { Banknote, Check, Tag, Wallet } from "lucide-react";
 
 import { siteSettings } from "../setting/siteSetting";
 import { supabase } from "../setting/supabase";
 
 const CART_KEY = "svolta-cart";
+const PROMO_KEY = "svolta-applied-promo";
 const CUSTOMER_QUERY_KEY = ["payment-customer"];
+const DELIVERY_FEES_QUERY_KEY = ["active-delivery-fees"];
 
 const EMPTY_CUSTOMER = {
   userId: null,
@@ -34,7 +36,50 @@ function formatPrice(value) {
   })}`;
 }
 
-// تسجيل الدخول اختياري: الضيف يحصل على بيانات فارغة ويكمل الطلب.
+function getOrderErrorMessage(error) {
+  const message = error?.message || "";
+
+  if (message.includes("PROMO_CODE_INVALID_OR_EXPIRED")) {
+    return "This promo code is invalid, inactive, or has already been used.";
+  }
+
+  if (message.includes("DELIVERY_GOVERNORATE_UNAVAILABLE")) {
+    return "Delivery is not currently available for the selected governorate.";
+  }
+
+  return message || "Could not submit your order.";
+}
+
+async function fetchDeliveryFees() {
+  const { data, error } = await supabase
+    .from("governorate_delivery_fees")
+    .select("id,governorate,delivery_fee")
+    .eq("is_active", true)
+    .order("governorate", { ascending: true });
+
+  if (error) throw error;
+  return data ?? [];
+}
+
+async function validatePromoCode(code) {
+  const { data, error } = await supabase.rpc("validate_promo_code", {
+    p_code: code,
+  });
+
+  if (error) throw error;
+
+  const promo = Array.isArray(data) ? data[0] : data;
+
+  if (!promo) {
+    throw new Error("PROMO_CODE_INVALID_OR_EXPIRED");
+  }
+
+  return {
+    code,
+    discountPercent: Number(promo.discount_percent),
+  };
+}
+
 async function fetchOptionalCustomer() {
   try {
     const {
@@ -43,20 +88,15 @@ async function fetchOptionalCustomer() {
 
     const user = session?.user;
 
-    if (!user) {
-      return { ...EMPTY_CUSTOMER };
-    }
+    if (!user) return { ...EMPTY_CUSTOMER };
 
     const metadata = user.user_metadata || {};
-    let profile = null;
 
-    const { data } = await supabase
+    const { data: profile } = await supabase
       .from("profiles")
       .select("full_name, email, phone, address")
       .eq("id", user.id)
       .maybeSingle();
-
-    profile = data;
 
     return {
       userId: user.id,
@@ -67,12 +107,16 @@ async function fetchOptionalCustomer() {
       governorate: metadata.governorate ?? "",
     };
   } catch {
-    // لو تعذرت قراءة الجلسة أو الملف الشخصي، يظل بإمكان العميل إدخال بياناته.
     return { ...EMPTY_CUSTOMER };
   }
 }
 
-async function createOrder({ customer, paymentMethod }) {
+async function createOrder({
+  customer,
+  paymentMethod,
+  promoCode,
+  deliveryFee,
+}) {
   const cart = readCart();
 
   if (!cart.length) {
@@ -90,12 +134,13 @@ async function createOrder({ customer, paymentMethod }) {
     );
   }
 
-  // لا نطلب تسجيل الدخول. لو فيه جلسة نربط الطلب بالحساب، وإلا user_id يظل null.
   let user = null;
+
   try {
     const {
       data: { session },
     } = await supabase.auth.getSession();
+
     user = session?.user ?? null;
   } catch {
     user = null;
@@ -104,8 +149,9 @@ async function createOrder({ customer, paymentMethod }) {
   const orderId = crypto.randomUUID();
 
   const items = cart.map((item) => ({
-    product_id: item.productId,
+    product_id: item.productId ?? null,
     variant_id: item.variantId ?? null,
+    bundle_id: item.bundleId ?? null,
     name: item.name,
     size: item.size ?? null,
     unit_price: Number(item.price || 0),
@@ -126,20 +172,23 @@ async function createOrder({ customer, paymentMethod }) {
     customer_phone: phone,
     customer_address: address,
     customer_governorate: governorate,
+    delivery_fee: Number(deliveryFee || 0),
     payment_method: paymentMethod,
     transfer_phone: null,
     transfer_image_path: null,
     items,
     subtotal,
+    promo_code: promoCode || null,
     status: "pending",
   };
 
-  // لا تستخدم select هنا؛ لا نحتاج صلاحية قراءة الطلب بعد إدخاله.
+  // قاعدة البيانات تتحقق من السعر والكود وتحسب total_amount.
   const { error } = await supabase.from("orders").insert(order);
 
   if (error) throw error;
 
   localStorage.removeItem(CART_KEY);
+  localStorage.removeItem(PROMO_KEY);
   window.dispatchEvent(new Event("svolta-cart-updated"));
 
   return {
@@ -156,6 +205,9 @@ export default function PaymentPage() {
   const [paymentMethod, setPaymentMethod] = useState("cash_on_delivery");
   const [customer, setCustomer] = useState(EMPTY_CUSTOMER);
   const [formError, setFormError] = useState("");
+  const [promoInput, setPromoInput] = useState("");
+  const [appliedPromo, setAppliedPromo] = useState(null);
+  const [promoMessage, setPromoMessage] = useState("");
 
   const { data: savedCustomer } = useQuery({
     queryKey: CUSTOMER_QUERY_KEY,
@@ -164,19 +216,47 @@ export default function PaymentPage() {
     retry: false,
   });
 
+  const {
+    data: deliveryFees = [],
+    isLoading: isLoadingDeliveryFees,
+    isError: isDeliveryFeesError,
+    error: deliveryFeesError,
+  } = useQuery({
+    queryKey: DELIVERY_FEES_QUERY_KEY,
+    queryFn: fetchDeliveryFees,
+    staleTime: 5 * 60 * 1000,
+    retry: 1,
+  });
+
   useEffect(() => {
-    if (savedCustomer) {
-      setCustomer((current) => ({
-        ...current,
-        userId: savedCustomer.userId,
-        name: current.name || savedCustomer.name,
-        email: current.email || savedCustomer.email,
-        phone: current.phone || savedCustomer.phone,
-        address: current.address || savedCustomer.address,
-        governorate: current.governorate || savedCustomer.governorate,
-      }));
-    }
+    if (!savedCustomer) return;
+
+    setCustomer((current) => ({
+      ...current,
+      userId: savedCustomer.userId,
+      name: current.name || savedCustomer.name,
+      email: current.email || savedCustomer.email,
+      phone: current.phone || savedCustomer.phone,
+      address: current.address || savedCustomer.address,
+      governorate: current.governorate || savedCustomer.governorate,
+    }));
   }, [savedCustomer]);
+
+  const promoMutation = useMutation({
+    mutationFn: validatePromoCode,
+    onSuccess: (promo) => {
+      setAppliedPromo(promo);
+      setPromoInput(promo.code);
+      setPromoMessage(`${promo.discountPercent}% discount applied.`);
+      setFormError("");
+      localStorage.setItem(PROMO_KEY, JSON.stringify(promo));
+    },
+    onError: (error) => {
+      setAppliedPromo(null);
+      localStorage.removeItem(PROMO_KEY);
+      setPromoMessage(getOrderErrorMessage(error));
+    },
+  });
 
   const orderMutation = useMutation({
     mutationFn: createOrder,
@@ -202,6 +282,21 @@ export default function PaymentPage() {
     0,
   );
 
+  const selectedDelivery = deliveryFees.find(
+    (fee) =>
+      fee.governorate.trim().toLowerCase() ===
+      customer.governorate.trim().toLowerCase(),
+  );
+
+  const deliveryFee = Number(selectedDelivery?.delivery_fee || 0);
+
+  // الخصم يُحسب على سعر المنتجات فقط، ثم تُضاف رسوم التوصيل.
+  const discountAmount = appliedPromo
+    ? Number(((subtotal * appliedPromo.discountPercent) / 100).toFixed(2))
+    : 0;
+
+  const totalAfterDiscount = Math.max(0, subtotal - discountAmount);
+  const finalTotal = totalAfterDiscount + deliveryFee;
   const walletNumber = siteSettings.contact?.vodafoneCash?.trim() || "";
 
   function updateCustomer(event) {
@@ -211,6 +306,21 @@ export default function PaymentPage() {
       ...current,
       [name]: value,
     }));
+  }
+
+  function handleApplyPromo(event) {
+    event.preventDefault();
+
+    const normalizedCode = promoInput.trim().toUpperCase();
+
+    if (!normalizedCode) {
+      setPromoMessage("Enter a promo code first.");
+      setAppliedPromo(null);
+      return;
+    }
+
+    setPromoMessage("");
+    promoMutation.mutate(normalizedCode);
   }
 
   function handleContinue(event) {
@@ -244,6 +354,11 @@ export default function PaymentPage() {
       return;
     }
 
+    if (!selectedDelivery) {
+      setFormError("Choose a governorate with an active delivery fee.");
+      return;
+    }
+
     if (paymentMethod === "vodafone_cash") {
       if (!walletNumber) {
         setFormError(
@@ -252,11 +367,15 @@ export default function PaymentPage() {
         return;
       }
 
-      // صفحة Vodafone Cash تكمل الطلب وترفع إثبات التحويل.
       navigate("/vodafone-cash", {
         state: {
           customer: customerDetails,
           walletNumber,
+          promoCode: appliedPromo?.code ?? null,
+          subtotal,
+          discountAmount,
+          deliveryFee,
+          totalAmount: finalTotal,
         },
       });
       return;
@@ -265,6 +384,8 @@ export default function PaymentPage() {
     orderMutation.mutate({
       customer: customerDetails,
       paymentMethod: "cash_on_delivery",
+      promoCode: appliedPromo?.code ?? null,
+      deliveryFee,
     });
   }
 
@@ -346,19 +467,50 @@ export default function PaymentPage() {
                   />
                 </label>
 
-                <label className="block text-sm font-medium">
+                <label className="block text-sm font-medium sm:col-span-2">
                   Governorate
-                  <input
-                    type="text"
+                  <select
                     name="governorate"
                     autoComplete="address-level1"
                     required
                     value={customer.governorate}
                     onChange={updateCustomer}
-                    placeholder="e.g. Cairo"
-                    className="mt-2 w-full rounded-md border border-slate-300 px-3 py-2.5 outline-none focus:border-[var(--accent)]"
+                    disabled={isLoadingDeliveryFees || deliveryFees.length === 0}
+                    className="mt-2 w-full rounded-md border border-slate-300 bg-white px-3 py-2.5 outline-none focus:border-[var(--accent)] disabled:cursor-not-allowed disabled:bg-slate-50"
                     style={{ "--accent": theme.accent }}
-                  />
+                  >
+                    <option value="">
+                      {isLoadingDeliveryFees
+                        ? "Loading governorates..."
+                        : "Choose your governorate"}
+                    </option>
+
+                    {deliveryFees.map((fee) => (
+                      <option key={fee.id} value={fee.governorate}>
+                        {fee.governorate} — {formatPrice(fee.delivery_fee)}
+                      </option>
+                    ))}
+                  </select>
+
+                  {isDeliveryFeesError && (
+                    <span className="mt-2 block text-xs text-red-600">
+                      Could not load governorates: {deliveryFeesError?.message}
+                    </span>
+                  )}
+
+                  {!isLoadingDeliveryFees &&
+                    !isDeliveryFeesError &&
+                    deliveryFees.length === 0 && (
+                      <span className="mt-2 block text-xs text-red-600">
+                        No governorates currently have delivery fees configured.
+                      </span>
+                    )}
+
+                  {selectedDelivery && (
+                    <span className="mt-2 block text-xs text-slate-500">
+                      Delivery fee: {formatPrice(deliveryFee)}
+                    </span>
+                  )}
                 </label>
 
                 <label className="block text-sm font-medium sm:col-span-2">
@@ -375,6 +527,58 @@ export default function PaymentPage() {
                   />
                 </label>
               </div>
+            </section>
+
+            <section className="rounded-lg border border-slate-200 bg-white p-5">
+              <h2 className="mb-3 text-lg font-semibold">Promo code</h2>
+
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="text"
+                  value={promoInput}
+                  onChange={(event) => {
+                    setPromoInput(event.target.value.toUpperCase());
+                    setAppliedPromo(null);
+                    setPromoMessage("");
+                    localStorage.removeItem(PROMO_KEY);
+                  }}
+                  placeholder="Enter promo code"
+                  autoComplete="off"
+                  className="min-w-0 flex-1 rounded-md border border-slate-300 px-3 py-2.5 uppercase outline-none focus:border-[var(--accent)]"
+                  style={{ "--accent": theme.accent }}
+                />
+
+                <button
+                  type="button"
+                  onClick={handleApplyPromo}
+                  disabled={promoMutation.isPending}
+                  className="inline-flex items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-semibold disabled:cursor-wait disabled:opacity-60"
+                  style={{
+                    backgroundColor: theme.primary,
+                    color: theme.secondary,
+                  }}
+                >
+                  {promoMutation.isPending ? (
+                    "Checking..."
+                  ) : (
+                    <>
+                      <Tag size={16} />
+                      Apply code
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {promoMessage && (
+                <p
+                  className={`mt-3 text-sm ${
+                    appliedPromo ? "text-emerald-700" : "text-red-600"
+                  }`}
+                  role="status"
+                >
+                  {promoMessage}
+                </p>
+              )}
             </section>
 
             <section className="space-y-4">
@@ -413,19 +617,26 @@ export default function PaymentPage() {
                       {walletNumber || "Wallet number not configured"}
                     </span>
                   </p>
+                  <p className="mt-2 text-sm font-semibold">
+                    Transfer amount: {formatPrice(finalTotal)}
+                  </p>
                 </div>
               )}
             </section>
 
             {(formError || orderMutation.isError) && (
               <p className="text-sm text-red-600" role="alert">
-                {formError || orderMutation.error?.message}
+                {formError || getOrderErrorMessage(orderMutation.error)}
               </p>
             )}
 
             <button
               type="submit"
-              disabled={orderMutation.isPending}
+              disabled={
+                orderMutation.isPending ||
+                isLoadingDeliveryFees ||
+                deliveryFees.length === 0
+              }
               className="flex w-full items-center justify-center gap-2 rounded-md px-5 py-3.5 text-sm font-semibold disabled:cursor-wait disabled:opacity-60"
               style={{
                 backgroundColor: theme.accent,
@@ -485,13 +696,37 @@ export default function PaymentPage() {
               <span>{itemCount}</span>
             </div>
 
-            <div className="mt-3 flex justify-between font-semibold">
-              <span>Subtotal</span>
+            <div className="mt-3 flex justify-between text-sm text-slate-600">
+              <span>Products subtotal</span>
               <span>{formatPrice(subtotal)}</span>
             </div>
 
+            {appliedPromo && (
+              <div className="mt-3 flex justify-between gap-3 text-sm text-emerald-700">
+                <span>
+                  Promo discount ({appliedPromo.code} ·{" "}
+                  {appliedPromo.discountPercent}%)
+                </span>
+                <span className="shrink-0">−{formatPrice(discountAmount)}</span>
+              </div>
+            )}
+
+            <div className="mt-3 flex justify-between gap-3 text-sm text-slate-600">
+              <span>
+                Delivery
+                {selectedDelivery ? ` · ${selectedDelivery.governorate}` : ""}
+              </span>
+              <span>{formatPrice(deliveryFee)}</span>
+            </div>
+
+            <div className="mt-3 flex justify-between border-t border-slate-200 pt-3 font-semibold">
+              <span>Total</span>
+              <span>{formatPrice(finalTotal)}</span>
+            </div>
+
             <p className="mt-4 text-xs leading-5 text-slate-500">
-              Shipping cost will be confirmed with your order.
+              Promo codes apply to products only. Delivery fees are added after
+              the discount.
             </p>
           </aside>
         </div>

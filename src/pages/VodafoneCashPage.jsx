@@ -7,6 +7,7 @@ import { siteSettings } from "../setting/siteSetting";
 import { supabase } from "../setting/supabase";
 
 const CART_KEY = "svolta-cart";
+const PROMO_KEY = "svolta-applied-promo";
 const PAYMENT_PROOFS_BUCKET = "payment-proofs";
 
 const EMPTY_CUSTOMER = {
@@ -27,6 +28,14 @@ function readCart() {
   }
 }
 
+function readAppliedPromo() {
+  try {
+    return JSON.parse(localStorage.getItem(PROMO_KEY) || "null");
+  } catch {
+    return null;
+  }
+}
+
 async function fetchOptionalCustomer() {
   try {
     const {
@@ -35,9 +44,7 @@ async function fetchOptionalCustomer() {
 
     const user = session?.user;
 
-    if (!user) {
-      return { ...EMPTY_CUSTOMER };
-    }
+    if (!user) return { ...EMPTY_CUSTOMER };
 
     const metadata = user.user_metadata || {};
     const { data: profile } = await supabase
@@ -55,7 +62,6 @@ async function fetchOptionalCustomer() {
       governorate: metadata.governorate ?? "",
     };
   } catch {
-    // تعذر قراءة بيانات الحساب لا يمنع الضيف من إكمال الطلب.
     return { ...EMPTY_CUSTOMER };
   }
 }
@@ -67,7 +73,17 @@ function formatPrice(value) {
   })}`;
 }
 
-async function createVodafoneOrder({ form, proofFile }) {
+function getOrderErrorMessage(error) {
+  const message = error?.message || "";
+
+  if (message.includes("PROMO_CODE_INVALID_OR_EXPIRED")) {
+    return "This promo code has expired or has already been used. Go back to payment and remove it.";
+  }
+
+  return message || "Could not submit your order.";
+}
+
+async function createVodafoneOrder({ form, proofFile, promoCode }) {
   const cart = readCart();
 
   if (!cart.length) {
@@ -106,7 +122,6 @@ async function createVodafoneOrder({ form, proofFile }) {
     throw new Error("The image must be 5 MB or smaller.");
   }
 
-  // الجلسة اختيارية؛ لو المستخدم ضيف يظل user_id فارغًا.
   let user = null;
 
   try {
@@ -135,8 +150,9 @@ async function createVodafoneOrder({ form, proofFile }) {
   if (uploadError) throw uploadError;
 
   const items = cart.map((item) => ({
-    product_id: item.productId,
+    product_id: item.productId ?? null,
     variant_id: item.variantId ?? null,
+    bundle_id: item.bundleId ?? null,
     name: item.name,
     size: item.size ?? null,
     unit_price: Number(item.price || 0),
@@ -162,12 +178,11 @@ async function createVodafoneOrder({ form, proofFile }) {
     transfer_image_path: transferImagePath,
     items,
     subtotal,
+    promo_code: promoCode || null,
     status: "payment_review",
   };
 
-  const { error: orderError } = await supabase
-    .from("orders")
-    .insert(order);
+  const { error: orderError } = await supabase.from("orders").insert(order);
 
   if (orderError) {
     await supabase.storage
@@ -178,6 +193,7 @@ async function createVodafoneOrder({ form, proofFile }) {
   }
 
   localStorage.removeItem(CART_KEY);
+  localStorage.removeItem(PROMO_KEY);
   window.dispatchEvent(new Event("svolta-cart-updated"));
 
   return {
@@ -192,6 +208,15 @@ export default function VodafoneCashPage() {
   const location = useLocation();
 
   const customerFromPayment = location.state?.customer;
+  const storedPromo = readAppliedPromo();
+
+  const promoCode = (
+    location.state?.promoCode ||
+    storedPromo?.code ||
+    ""
+  )
+    .trim()
+    .toUpperCase();
 
   const [form, setForm] = useState({
     ...EMPTY_CUSTOMER,
@@ -224,7 +249,7 @@ export default function VodafoneCashPage() {
   }, [customerFromPayment, savedCustomer]);
 
   const orderMutation = useMutation({
-    mutationFn: () => createVodafoneOrder({ form, proofFile }),
+    mutationFn: () => createVodafoneOrder({ form, proofFile, promoCode }),
     onSuccess: (order) => {
       navigate("/order-success", {
         replace: true,
@@ -237,10 +262,30 @@ export default function VodafoneCashPage() {
   });
 
   const cart = readCart();
+
   const cartSubtotal = cart.reduce(
     (total, item) =>
       total + Number(item.price || 0) * Number(item.quantity || 0),
     0,
+  );
+
+  const storedDiscountPercent = Number(storedPromo?.discountPercent || 0);
+
+  const discountAmount = promoCode
+    ? Number(
+        (
+          location.state?.discountAmount ??
+          (cartSubtotal * storedDiscountPercent) / 100
+        ).toFixed(2),
+      )
+    : 0;
+
+  const totalAfterDiscount = Math.max(
+    0,
+    Number(
+      location.state?.totalAmount ??
+        (cartSubtotal - discountAmount).toFixed(2),
+    ),
   );
 
   const walletNumber =
@@ -322,9 +367,27 @@ export default function VodafoneCashPage() {
         <div className="mt-5 rounded-lg bg-slate-50 p-4 text-sm">
           <span className="text-slate-500">Vodafone Cash wallet: </span>
           <strong>{walletNumber || "Wallet number not configured"}</strong>
+
           <p className="mt-2 text-slate-600">
-            Order total: {formatPrice(cartSubtotal)}
+            Subtotal: {formatPrice(cartSubtotal)}
           </p>
+
+          {promoCode && discountAmount > 0 && (
+            <>
+              <p className="mt-2 text-emerald-700">
+                Promo discount ({promoCode}): −{formatPrice(discountAmount)}
+              </p>
+              <p className="mt-2 font-semibold text-slate-900">
+                Total after discount: {formatPrice(totalAfterDiscount)}
+              </p>
+            </>
+          )}
+
+          {!promoCode && (
+            <p className="mt-2 font-semibold text-slate-900">
+              Order total: {formatPrice(cartSubtotal)}
+            </p>
+          )}
         </div>
 
         <form
@@ -467,7 +530,7 @@ export default function VodafoneCashPage() {
 
           {(proofError || orderMutation.isError) && (
             <p className="text-sm text-red-600" role="alert">
-              {proofError || orderMutation.error?.message}
+              {proofError || getOrderErrorMessage(orderMutation.error)}
             </p>
           )}
 

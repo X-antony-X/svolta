@@ -1,6 +1,7 @@
 import HeroSection from "../components/home/HeroSection";
 import OffersSection from "../components/home/OffersSectoin";
 import Categories from "../components/home/Categories";
+import BundlesSlider from "../components/home/BundlesSlider";
 
 const heroSlides = [
   {
@@ -19,6 +20,7 @@ export default function HomePage() {
         <>
             <HeroSection slides={heroSlides} />
             <OffersSection offers={[]} isLoading={false} error={null} currency="EGP" shopHref="/shop" />
+            <BundlesSlider />
             <Categories />
         </>
     )

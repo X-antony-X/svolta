@@ -91,7 +91,7 @@ async function fetchOrders() {
   const { data: orders, error: ordersError } = await supabase
     .from("orders")
     .select(
-      "id,user_id,customer_name,customer_email,customer_phone,customer_address,customer_governorate,payment_method,transfer_phone,transfer_image_path,items,subtotal,status,created_at",
+      "id,user_id,customer_name,customer_email,customer_phone,customer_address,customer_governorate,payment_method,transfer_phone,transfer_image_path,items,subtotal,promo_code,discount_amount,total_amount,status,created_at",
     )
     .order("created_at", { ascending: false });
 
@@ -293,6 +293,7 @@ export default function AdminOrdersPage() {
         order.customer_email,
         order.customer_phone,
         order.customer_governorate,
+        order.promo_code,
       ]
         .filter(Boolean)
         .join(" ")
@@ -408,6 +409,11 @@ export default function AdminOrdersPage() {
           const items = Array.isArray(order.items) ? order.items : [];
           const statusStyle =
             STATUS_STYLES[order.status] || STATUS_STYLES.pending;
+          const discountAmount = Number(order.discount_amount) || 0;
+          const orderTotal =
+            order.total_amount != null
+              ? Number(order.total_amount)
+              : Math.max(Number(order.subtotal || 0) - discountAmount, 0);
           const whatsappUrl = getWhatsAppUrl(order.customer_phone, order);
 
           const isDeleting =
@@ -578,9 +584,48 @@ export default function AdminOrdersPage() {
                 )}
 
                 <div className="mt-4 flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-base font-semibold">
-                    Order total: {formatPrice(order.subtotal)}
-                  </p>
+                  <div className="mt-4 space-y-2 border-t pt-4">
+                    <div className="flex justify-between gap-3 text-sm text-slate-600">
+                      <span>Subtotal</span>
+                      <span>{formatPrice(order.subtotal)}</span>
+                    </div>
+
+                    {order.promo_code && discountAmount > 0 && (
+                      <div className="flex flex-wrap justify-between gap-2 text-sm text-emerald-700">
+                        <span>
+                          Promo code: <strong>{order.promo_code}</strong>
+                        </span>
+                        <span>−{formatPrice(discountAmount)}</span>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap justify-between gap-3 pt-1 text-base font-semibold">
+                      <span>Order total</span>
+                      <span>{formatPrice(orderTotal)}</span>
+                    </div>
+
+                    {order.payment_method === "vodafone_cash" && (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-2 text-sm">
+                        {order.transfer_phone && (
+                          <span className="break-all">
+                            Transfer phone: {order.transfer_phone}
+                          </span>
+                        )}
+
+                        {order.transfer_image_path && (
+                          <button
+                            type="button"
+                            onClick={() => openTransferProof(order.transfer_image_path)}
+                            className="inline-flex items-center gap-1.5 font-semibold underline"
+                            style={{ color: theme.accent }}
+                          >
+                            Transfer proof
+                            <ExternalLink size={14} />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
 
                   {order.payment_method === "vodafone_cash" && (
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">

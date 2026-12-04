@@ -17,7 +17,7 @@ async function fetchProduct(productId) {
       description,
       category,
       collection,
-      sale_percent,
+      sale_price,
       sale_starts_at,
       sale_ends_at,
       created_at,
@@ -58,16 +58,12 @@ function resolveImageUrl(image) {
   return image.url || image.src || null;
 }
 
-function isSaleActive(product) {
-  if (!product?.sale_percent || Number(product.sale_percent) <= 0) {
-    return false;
-  }
-
+function isSaleDateActive(product) {
   const now = Date.now();
-  const startsAt = product.sale_starts_at
+  const startsAt = product?.sale_starts_at
     ? new Date(product.sale_starts_at).getTime()
     : null;
-  const endsAt = product.sale_ends_at
+  const endsAt = product?.sale_ends_at
     ? new Date(product.sale_ends_at).getTime()
     : null;
 
@@ -75,15 +71,14 @@ function isSaleActive(product) {
 }
 
 function formatPrice(price) {
-  return `EGP ${Number(price).toLocaleString("en-EG", {
+  return `EGP ${Number(price || 0).toLocaleString("en-EG", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
 }
 
-function addItemToCart(product, variant, imageUrl) {
+function addItemToCart(product, variant, imageUrl, price) {
   const storageKey = "svolta-cart";
-
   let cart = [];
 
   try {
@@ -93,21 +88,25 @@ function addItemToCart(product, variant, imageUrl) {
     cart = [];
   }
 
+  const variantId = variant?.id ?? null;
   const existingItemIndex = cart.findIndex(
     (item) =>
-      item.productId === product.id &&
-      item.variantId === (variant?.id ?? null),
+      item.productId === product.id && item.variantId === variantId,
   );
 
   if (existingItemIndex >= 0) {
-    cart[existingItemIndex].quantity += 1;
+    cart[existingItemIndex] = {
+      ...cart[existingItemIndex],
+      price: Number(price || 0),
+      quantity: Number(cart[existingItemIndex].quantity || 0) + 1,
+    };
   } else {
     cart.push({
       productId: product.id,
-      variantId: variant?.id ?? null,
+      variantId,
       name: product.name,
       size: variant?.size ?? null,
-      price: Number(variant?.price ?? product.price ?? 0),
+      price: Number(price || 0),
       quantity: 1,
       image: imageUrl,
     });
@@ -139,15 +138,17 @@ export default function ProductDetailsPage() {
     retry: 1,
   });
 
-  const images = useMemo(() => {
-    return [...(product?.product_images ?? [])].sort((a, b) => {
-      if (a.is_primary !== b.is_primary) {
-        return a.is_primary ? -1 : 1;
-      }
+  const images = useMemo(
+    () =>
+      [...(product?.product_images ?? [])].sort((a, b) => {
+        if (a.is_primary !== b.is_primary) {
+          return a.is_primary ? -1 : 1;
+        }
 
-      return (a.sort_order ?? 0) - (b.sort_order ?? 0);
-    });
-  }, [product]);
+        return (a.sort_order ?? 0) - (b.sort_order ?? 0);
+      }),
+    [product],
+  );
 
   const variants = product?.product_variants ?? EMPTY_VARIANTS;
 
@@ -178,15 +179,23 @@ export default function ProductDetailsPage() {
 
   const activeImage = images[selectedImageIndex] ?? images[0] ?? null;
   const activeImageUrl = resolveImageUrl(activeImage);
-  const saleActive = product ? isSaleActive(product) : false;
 
   const regularPrice = Number(
-    selectedVariant?.price ?? variants[0]?.price ?? product?.price ?? 0,
+    selectedVariant?.price ?? variants[0]?.price ?? 0,
   );
 
-  const salePrice = saleActive
-    ? regularPrice * (1 - Number(product.sale_percent) / 100)
-    : regularPrice;
+  const configuredSalePrice = Number(product?.sale_price);
+  const saleActive =
+    Number.isFinite(configuredSalePrice) &&
+    configuredSalePrice > 0 &&
+    configuredSalePrice < regularPrice &&
+    isSaleDateActive(product);
+
+  const finalPrice = saleActive ? configuredSalePrice : regularPrice;
+  const discountPercent =
+    saleActive && regularPrice > 0
+      ? Math.round(((regularPrice - configuredSalePrice) / regularPrice) * 100)
+      : 0;
 
   const needsVariantSelection =
     availableVariants.length > 1 && !selectedVariant;
@@ -196,15 +205,13 @@ export default function ProductDetailsPage() {
 
   const canAddToCart =
     variants.length === 0 ||
-    Boolean(
-      selectedVariant && Number(selectedVariant.quantity) > 0,
-    );
+    Boolean(selectedVariant && Number(selectedVariant.quantity) > 0);
 
   function handleAddToCart(goToCart = false) {
     if (!product || !canAddToCart) return;
 
     try {
-      addItemToCart(product, selectedVariant, activeImageUrl);
+      addItemToCart(product, selectedVariant, activeImageUrl, finalPrice);
       setNotice("Added to your bag.");
 
       if (goToCart) {
@@ -286,7 +293,6 @@ export default function ProductDetailsPage() {
               <div className="flex gap-2 overflow-x-auto md:order-1 md:w-20 md:flex-col md:overflow-y-auto">
                 {images.map((image, index) => {
                   const thumbnailUrl = resolveImageUrl(image);
-
                   if (!thumbnailUrl) return null;
 
                   return (
@@ -352,8 +358,11 @@ export default function ProductDetailsPage() {
             )}
 
             <div className="mt-6 flex flex-wrap items-center gap-3">
-              <span className="text-xl font-semibold">
-                {formatPrice(salePrice)}
+              <span
+                className="text-xl font-semibold"
+                style={{ color: saleActive ? theme.accent : theme.primary }}
+              >
+                {formatPrice(finalPrice)}
               </span>
 
               {saleActive && (
@@ -362,10 +371,13 @@ export default function ProductDetailsPage() {
                     {formatPrice(regularPrice)}
                   </span>
                   <span
-                    className="text-sm font-semibold"
-                    style={{ color: theme.accent }}
+                    className="rounded-full px-2.5 py-1 text-xs font-semibold"
+                    style={{
+                      backgroundColor: `${theme.accent}20`,
+                      color: theme.primary,
+                    }}
                   >
-                    {product.sale_percent}% off
+                    {discountPercent}% off
                   </span>
                 </>
               )}

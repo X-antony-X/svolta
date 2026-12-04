@@ -37,6 +37,8 @@ import AdminBestSellerPage from "./components/control/AdminBestSellerPage";
 import AdminBundlePage from "./components/control/AdminBundlesPage";
 import BundelsPage from "./pages/BundlesPage";
 import BundleDetailsPage from "./pages/BundleDetailsPage";
+import AdminPromoCodesPage from "./components/control/AdminPromoCodesPage";
+import AdminDeliveryFeesPage from "./components/control/AdminDeliveryFeesPage";
 
 function MainLayout() {
   return (
@@ -85,6 +87,8 @@ export default function App() {
             <Route path="contact-social" element={<AdminContactSocialPage />} />
             <Route path="best-seller-control" element={<AdminBestSellerPage />} />
             <Route path="bundle-control" element={<AdminBundlePage />} />
+            <Route path="promo-codes" element={<AdminPromoCodesPage />} />
+            <Route path="delivery-fees" element={<AdminDeliveryFeesPage />} />
           </Route>
         </Route>
 
